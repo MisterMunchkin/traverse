@@ -101,6 +101,8 @@ export function drivingHelpText(mode, options) {
     'Driving reads .wayfinder/settings.json; explicit run flags override without saving.',
     'Without saved limits: 20 actions and 120000ms. Targets and recording are per run.',
     'An explicit --frontier-config overrides the saved provider; do not mix provider flags.',
+    '--frontier-context complete (default) sends frontier requests and handoffs the whole graph;',
+    '  window sends only a matched task screenMap window (unknown screens still send it all). Per run only.',
     'Task declares goal, optional field inputs and nonempty exact UI expectations.',
     'Create/delete devices are unsupported. Automatic close preserves the device.',
   ].join('\n');

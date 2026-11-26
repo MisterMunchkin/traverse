@@ -127,7 +127,7 @@ test('CLI frontier context flag records window mode and rejects unknown values b
   const f = drivingFixture(t); run(f, ['init', '--json']);
   const drive = (session, context, code) => run(f, ['drive', '--task', f.task, '--session', session, '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, '--frontier-context', context, ...flags(f)], code);
   const rejected = drive('bad-context', 'partial', 1);
-  assert.match(rejected.error ?? JSON.stringify(rejected), /Frontier context must be window or complete/);
+  assert.match(rejected.error ?? JSON.stringify(rejected), /Unknown --frontier-context "partial"; use complete \(default\) or window/);
   assert.equal(fs.existsSync(path.join(f.project, '.wayfinder/local/sessions/bad-context')), false);
   const result = drive('window-context', 'window', 0);
   assert.equal(result.status, 'verified'); assert.equal(result.frontierContext, 'window');

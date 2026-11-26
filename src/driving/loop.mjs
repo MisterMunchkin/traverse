@@ -25,7 +25,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
   need(Number.isInteger(maxSteps) && maxSteps >= 1 && maxSteps <= 100, 'Step limit must be 1..100');
   need(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 1800000, 'Driving timeout must be 1..1800000ms');
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
-  need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be window or complete');
+  need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be complete or window');
   if (policy === 'frontier') need(typeof frontier === 'function', 'Frontier control requires an explicit frontier');
   directory(dir);
   const resultFile = path.join(dir, 'result.json'), eventsFile = path.join(dir, 'events.jsonl');

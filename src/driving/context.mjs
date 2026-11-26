@@ -16,19 +16,28 @@ export function matchScreen(screenMap, observation, graph) {
 
 // Model-input projection of the visible UI. Rows that carry no label, identifier,
 // value or disabled state and are neither offered controls nor overlays are
-// dropped, as are text rows repeating their enclosing control's label; children
-// are reparented to the nearest kept ancestor. Expectations, screen matching and
-// fingerprints keep using the full observation.
+// dropped, as are text rows repeating the label of the offered control that
+// contains them (through dropped rows or rows repeating the same text); children
+// are reparented to the nearest kept ancestor. Android rows omit bundleId, which
+// ownership checks already require to be the requested app. Expectations, screen
+// matching, stale-target checks and fingerprints keep using the full observation.
 export function observedContext(observation) {
   const visible = observation.nodes.filter(n => n.visible), byIndex = new Map(observation.nodes.map(n => [n.index, n]));
   const controls = new Set(observation.controls.map(n => n.id)), overlays = new Set(observation.overlays.map(n => n.id));
   const informative = n => controls.has(n.id) || overlays.has(n.id) || n.label !== '' || n.identifier !== null || n.value !== null || n.enabled === false;
-  const kept = new Set(visible.filter(informative).map(n => n.index));
-  const ancestor = n => { for (let p = byIndex.get(n.parent); p; p = byIndex.get(p.parent)) if (kept.has(p.index)) return p; return null; };
-  const repeated = n => { const a = ancestor(n); return !controls.has(n.id) && !overlays.has(n.id) && a && controls.has(a.id) && n.label === a.label && n.identifier === null && n.value === null && n.enabled !== false; };
-  for (const n of visible) if (kept.has(n.index) && repeated(n)) kept.delete(n.index);
+  const plainText = n => !controls.has(n.id) && !overlays.has(n.id) && n.identifier === null && n.value === null && n.enabled !== false;
+  const repeated = n => {
+    if (!plainText(n)) return false;
+    for (let p = byIndex.get(n.parent); p; p = byIndex.get(p.parent)) {
+      if (controls.has(p.id)) return p.label === n.label;
+      if (informative(p) && !(plainText(p) && p.label === n.label)) return false;
+    }
+    return false;
+  };
+  const kept = new Set(visible.filter(n => informative(n) && !repeated(n)).map(n => n.index));
+  const ancestor = n => { for (let p = byIndex.get(n.parent); p; p = byIndex.get(p.parent)) if (kept.has(p.index)) return p.index; return null; };
   return visible.filter(n => kept.has(n.index)).map(({ref, rect, visible: _, bundleId, ...node}) =>
-    Object.fromEntries(Object.entries({...node, parent: ancestor(node)?.index ?? null}).filter(([key, value]) => value !== null || !['parent', 'identifier', 'value'].includes(key))));
+    Object.fromEntries(Object.entries({...node, parent: ancestor(node)}).filter(([key, value]) => value !== null || !['parent', 'identifier', 'value'].includes(key))));
 }
 
 // Provenance remains in driving inputs.json, bound by graphHash. This projection
@@ -109,7 +118,8 @@ export function decisionContext(state, {goal, controls, fits, screen = null}) {
     registrations: graph.registrations.filter(r => nodes.has(r.to))};
   const before = counts(graph), after = counts(selected);
   const omitted = Object.fromEntries(collections.map(key => [key, before[key] - after[key]]));
-  const context = {scope: anchored ? 'screen-window' : 'retrieved', observedRoute: null, ...(anchored ? {matchedRoute: screen.route} : {}), omitted};
+  const namedOwners = anchored ? [...names].filter(id => id !== screen.route) : [];
+  const context = {scope: anchored ? 'screen-window' : 'retrieved', observedRoute: null, ...(anchored ? {matchedRoute: screen.route} : {}), ...(namedOwners.length ? {namedOwners} : {}), omitted};
   return {state: {...state, navigationGraph: {...semantic(selected), context}}, receipt: {...receipt, ...context},
     ...(anchored ? {frontierState: complete, frontierReceipt: {...receipt, expandedFrom: 'screen-window'}} : {})};
 }
