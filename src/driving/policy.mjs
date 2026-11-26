@@ -70,8 +70,10 @@ export function actionOptions(task, observation) {
   return options;
 }
 
-export async function decideAction({task, observation, graph, history = [], policy = 'local-first', model = MODEL_PINS.model.name, ask = askChoice, frontier, signal}) {
+export const FRONTIER_CONTEXTS = ['window', 'complete'];
+export async function decideAction({task, observation, graph, history = [], policy = 'local-first', frontierContext = 'complete', model = MODEL_PINS.model.name, ask = askChoice, frontier, signal}) {
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
+  need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be window or complete');
   const accounting = emptyAccounting(), offered = actionOptions(task, observation), options = offered.map(({id, description}) => ({id, description}));
   const localOptions = [...options, ...(options.length < 2 ? [{id: 'none', description: 'None of the offered controls makes progress.'}] : [])];
   const instructions = `Goal: ${task.goal}\nChoose the current control that makes progress on this goal.`;
@@ -83,7 +85,8 @@ export async function decideAction({task, observation, graph, history = [], poli
     ...(screen ? {screen: {status: screen.status, route: screen.route, method: screen.method, runtimeRouteVerified: false}} : {})}, {goal: task.goal, controls: observation.controls, fits, screen});
   context.budget = budget(state);
   const brief = {schema: 'wayfinder-frontier-choice-request/1', goal: task.goal, inputs: task.inputs ?? {}, observationId: observation.id, state, context, options};
-  const handoff = () => frontierState ? {...brief, state: frontierState, context: {...frontierReceipt, window: structuredClone(context), budget: budget(frontierState)}} : brief;
+  // 'complete' expands a matched screen window back to the whole semantic graph; 'window' sends the window itself.
+  const handoff = () => frontierState && frontierContext === 'complete' ? {...brief, state: frontierState, context: {...frontierReceipt, window: structuredClone(context), budget: budget(frontierState)}} : brief;
   let localEscalation, localEvidence = null;
   const escalation = reason => ({kind: 'escalate', reason, brief: handoff(), accounting, localEvidence});
   try {

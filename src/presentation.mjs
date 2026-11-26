@@ -89,7 +89,7 @@ export function drivingHelpText(mode, options) {
   const usage = {
     device: ['traverse device capabilities [--json]', 'traverse device list --platform ios|android [--json]', 'traverse device boot|shutdown --platform ios|android --device ID [--json]'],
     session: ['traverse session open --session NAME --platform web|ios|android --app APP [--device ID]', 'traverse session observe --session NAME [--json]', 'traverse session act --session NAME --action FILE [--json]', 'traverse session close --session NAME [--shutdown] [--json]'],
-    drive: ['traverse drive --task FILE --session NAME --platform web|ios|android --app APP [--device ID]', '  [--policy local-first|frontier] [--frontier-config FILE] [--cache-dir DIR]', '  [--provider codex|claude --model ID --effort LEVEL]', '  [--record] [--max-steps N] [--timeout-ms N] [--json]'],
+    drive: ['traverse drive --task FILE --session NAME --platform web|ios|android --app APP [--device ID]', '  [--policy local-first|frontier] [--frontier-config FILE] [--cache-dir DIR]', '  [--provider codex|claude --model ID --effort LEVEL]', '  [--frontier-context complete|window] [--record] [--max-steps N] [--timeout-ms N] [--json]'],
   };
   return [`${t.brand} — ${mode}`, '', t.heading('Usage'), ...usage[mode].map(s => '  ' + s), '',
     '  --project DIRECTORY  Explicit supported project (default: current directory)',

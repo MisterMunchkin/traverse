@@ -3,7 +3,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {directory, atomicJson, exists} from '../state.mjs';
 import {need, validateTask, expectationHolds} from './contract.mjs';
-import {decideAction, emptyAccounting, addAccounting} from './policy.mjs';
+import {decideAction, emptyAccounting, addAccounting, FRONTIER_CONTEXTS} from './policy.mjs';
 
 // The runtime supervisor completes teardown after work returns. Its failure is part of the attempt.
 export async function withDecisionRuntime({supervise, work, directory: dir, signal, record = false}) {
@@ -20,11 +20,12 @@ export async function withDecisionRuntime({supervise, work, directory: dir, sign
   return result;
 }
 
-export async function drive({runner, task, graph, directory: dir, ask, localModel, frontier, signal, maxSteps = 20, timeoutMs = 120000, policy = 'local-first', record = false, onProgress = () => {}}) {
+export async function drive({runner, task, graph, directory: dir, ask, localModel, frontier, signal, maxSteps = 20, timeoutMs = 120000, policy = 'local-first', frontierContext = 'complete', record = false, onProgress = () => {}}) {
   validateTask(task, {graph});
   need(Number.isInteger(maxSteps) && maxSteps >= 1 && maxSteps <= 100, 'Step limit must be 1..100');
   need(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 1800000, 'Driving timeout must be 1..1800000ms');
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
+  need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be window or complete');
   if (policy === 'frontier') need(typeof frontier === 'function', 'Frontier control requires an explicit frontier');
   directory(dir);
   const resultFile = path.join(dir, 'result.json'), eventsFile = path.join(dir, 'events.jsonl');
@@ -37,7 +38,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
   const event = (type, detail) => { const value = {type, elapsedMs: performance.now() - start, ...detail}; fs.appendFileSync(eventsFile, JSON.stringify(value) + '\n'); onProgress(value); };
   function check() { if (operationSignal.aborted) throw Error(signal?.aborted ? 'CANCELLED' : 'DRIVING_TIMEOUT'); }
   try {
-    atomicJson(path.join(dir, 'inputs.json'), {schema: 'wayfinder-driving-inputs/1', task, graph, graphHash: createHash('sha256').update(JSON.stringify(graph)).digest('hex'), runner: {name: runner.name, session: runner.session, target: runner.target}, policy, timeoutMs, maxSteps, record});
+    atomicJson(path.join(dir, 'inputs.json'), {schema: 'wayfinder-driving-inputs/1', task, graph, graphHash: createHash('sha256').update(JSON.stringify(graph)).digest('hex'), runner: {name: runner.name, session: runner.session, target: runner.target}, policy, frontierContext, timeoutMs, maxSteps, record});
     check(); opened = true; await runner.open({signal: operationSignal});
     event('opened', {});
     if (record) { recordingAttempted = true; await runner.startRecording(recording.file, {signal: operationSignal}); recording.status = 'started'; }
@@ -49,7 +50,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
       if (uiVerified) { status = 'verified'; break; }
       if (steps >= maxSteps) { status = 'step-limit'; break; }
       let decision;
-      try { decision = await decideAction({task, observation, graph, history, policy, model: localModel, ask, frontier, signal: operationSignal}); }
+      try { decision = await decideAction({task, observation, graph, history, policy, frontierContext, model: localModel, ask, frontier, signal: operationSignal}); }
       catch (e) { if (e.decisionAccounting) addAccounting(accounting, e.decisionAccounting); throw e; }
       addAccounting(accounting, decision.accounting); event('decision', decision); check();
       if (decision.kind === 'escalate') { status = 'needs-frontier'; escalation = decision; break; }
@@ -80,7 +81,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
     }
   }
   if (cleanupErrors.length && status === 'verified') status = 'cleanup-failed';
-  const result = {schema: 'wayfinder-drive-result/1', status, uiVerified, steps, elapsedMs: performance.now() - start, policy, accounting,
+  const result = {schema: 'wayfinder-drive-result/1', status, uiVerified, steps, elapsedMs: performance.now() - start, policy, frontierContext, accounting,
     recording, cleanupErrors, error, lastAction: lastAction ?? null, escalation: escalation ?? null, observationId: observation?.id ?? null, resultFile, eventsFile,
     exitCode: status === 'verified' ? 0 : status === 'needs-frontier' ? 2 : status === 'cancelled' ? 130 : 1};
   atomicJson(resultFile, result); return result;

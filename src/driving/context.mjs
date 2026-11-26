@@ -14,9 +14,21 @@ export function matchScreen(screenMap, observation, graph) {
   return {...evidence, status: 'matched', route: potential[0].route, nodeIds: [...new Set(potential[0].matches.flat().map(n => n.id))]};
 }
 
+// Model-input projection of the visible UI. Rows that carry no label, identifier,
+// value or disabled state and are neither offered controls nor overlays are
+// dropped, as are text rows repeating their enclosing control's label; children
+// are reparented to the nearest kept ancestor. Expectations, screen matching and
+// fingerprints keep using the full observation.
 export function observedContext(observation) {
-  return observation.nodes.filter(n => n.visible).map(({ref, rect, visible, ...node}) =>
-    Object.fromEntries(Object.entries(node).filter(([key, value]) => value !== null || !['parent', 'identifier', 'value'].includes(key))));
+  const visible = observation.nodes.filter(n => n.visible), byIndex = new Map(observation.nodes.map(n => [n.index, n]));
+  const controls = new Set(observation.controls.map(n => n.id)), overlays = new Set(observation.overlays.map(n => n.id));
+  const informative = n => controls.has(n.id) || overlays.has(n.id) || n.label !== '' || n.identifier !== null || n.value !== null || n.enabled === false;
+  const kept = new Set(visible.filter(informative).map(n => n.index));
+  const ancestor = n => { for (let p = byIndex.get(n.parent); p; p = byIndex.get(p.parent)) if (kept.has(p.index)) return p; return null; };
+  const repeated = n => { const a = ancestor(n); return !controls.has(n.id) && !overlays.has(n.id) && a && controls.has(a.id) && n.label === a.label && n.identifier === null && n.value === null && n.enabled !== false; };
+  for (const n of visible) if (kept.has(n.index) && repeated(n)) kept.delete(n.index);
+  return visible.filter(n => kept.has(n.index)).map(({ref, rect, visible: _, bundleId, ...node}) =>
+    Object.fromEntries(Object.entries({...node, parent: ancestor(node)?.index ?? null}).filter(([key, value]) => value !== null || !['parent', 'identifier', 'value'].includes(key))));
 }
 
 // Provenance remains in driving inputs.json, bound by graphHash. This projection
@@ -54,7 +66,7 @@ export function decisionContext(state, {goal, controls, fits, screen = null}) {
   // A source site can connect an unresolved/history-dependent action to its owner.
   const siteFiles = new Set(anchored ? [] : matchedSites.map(s => s.source?.file ?? s.file).filter(Boolean));
   const matchedUnresolved = graph.unresolved.filter(row => matched(row) || siteFiles.has(row.source?.file));
-  const owners = new Set(anchored ? [screen.route] : [...names, ...seeds.map(e => e.owner), ...matchedUnresolved.map(e => e.owner)].filter(Boolean));
+  const owners = new Set(anchored ? [screen.route, ...names] : [...names, ...seeds.map(e => e.owner), ...matchedUnresolved.map(e => e.owner)].filter(Boolean));
   if (!owners.size) return {state: complete, receipt: {...receipt, selection: 'no-reliable-seed'}};
 
   // Include all facts of every matching owner, not just the winning label, and
