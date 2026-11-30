@@ -95,7 +95,7 @@ test('drive reanchors after each action, keeps the full graph receipt and comple
 
 test('drive does not retain a prior anchor after an unrecognized screen, and invalid routes never open a runner',async t=>{
  let step=0,opened=0,asked=0;
- const runner={name:'fixture',session:'owned',target:{platform:'ios',app:'test.app'},open:async()=>opened++,close:async()=>{},screenshot:async()=>{},observe:async()=>snapshot(),act:async()=>{step++;return {execution:'acknowledged',observation:snapshot('unmapped')};}};
+ const runner={name:'fixture',session:'owned',target:{platform:'ios',app:'test.app'},open:async()=>opened++,close:async()=>{},screenshot:async()=>{},observe:async()=>snapshot(step?'unmapped':'welcome'),act:async()=>{step++;return {execution:'acknowledged',observation:snapshot('unmapped')};}};
  const r=await drive({task,graph:graph(),runner,directory:directory(t),ask:async q=>{asked++;return choice(q);}});
  assert.equal(r.status,'needs-frontier');assert.equal(r.escalation.reason,'SCREEN_UNKNOWN');assert.equal(asked,1);assert.equal(step,1);
  await assert.rejects(drive({task:{...task,screenMap:{'/missing':[{identifier:'screen-welcome'}]}},graph:graph(),runner,directory:directory(t)}),/screenMap/);

@@ -20,11 +20,15 @@ export async function withDecisionRuntime({supervise, work, directory: dir, sign
   return result;
 }
 
-export async function drive({runner, task, graph, directory: dir, ask, localModel, frontier, signal, maxSteps = 20, timeoutMs = 120000, policy = 'local-first', record = false, onProgress = () => {}}) {
+// After an acknowledged action, re-observe until two consecutive snapshots share a semantic
+// fingerprint (a navigation transition has finished) or the bound is reached.
+export const SETTLE_DEFAULTS = Object.freeze({snapshots: 4, timeoutMs: 6000});
+export async function drive({runner, task, graph, directory: dir, ask, localModel, frontier, signal, maxSteps = 20, timeoutMs = 120000, policy = 'local-first', record = false, settle = SETTLE_DEFAULTS, onProgress = () => {}}) {
   validateTask(task, {graph});
   need(Number.isInteger(maxSteps) && maxSteps >= 1 && maxSteps <= 100, 'Step limit must be 1..100');
   need(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 1800000, 'Driving timeout must be 1..1800000ms');
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
+  need(Number.isInteger(settle?.snapshots) && settle.snapshots >= 1 && settle.snapshots <= 20 && Number.isInteger(settle.timeoutMs) && settle.timeoutMs >= 1 && settle.timeoutMs <= 60000, 'Settle limits must be 1..20 snapshots and 1..60000ms');
   if (policy === 'frontier') need(typeof frontier === 'function', 'Frontier control requires an explicit frontier');
   directory(dir);
   const resultFile = path.join(dir, 'result.json'), eventsFile = path.join(dir, 'events.jsonl');
@@ -36,8 +40,20 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
   const recording = {requested: record, status: record ? 'pending' : 'not-requested', file: record ? path.join(dir, 'recording.mp4') : null};
   const event = (type, detail) => { const value = {type, elapsedMs: performance.now() - start, ...detail}; fs.appendFileSync(eventsFile, JSON.stringify(value) + '\n'); onProgress(value); };
   function check() { if (operationSignal.aborted) throw Error(signal?.aborted ? 'CANCELLED' : 'DRIVING_TIMEOUT'); }
+  // The returned observation is always the runner's latest one, so the next action names it.
+  async function settled(first) {
+    const begin = performance.now();
+    let previous = first, snapshots = 0;
+    while (snapshots < settle.snapshots && performance.now() - begin < settle.timeoutMs) {
+      check();
+      const next = await runner.observe({signal: operationSignal}); snapshots++;
+      if (next.fingerprint === previous.fingerprint) return {observation: next, settled: true, snapshots, elapsedMs: performance.now() - begin};
+      previous = next;
+    }
+    return {observation: previous, settled: false, snapshots, elapsedMs: performance.now() - begin};
+  }
   try {
-    atomicJson(path.join(dir, 'inputs.json'), {schema: 'wayfinder-driving-inputs/1', task, graph, graphHash: createHash('sha256').update(JSON.stringify(graph)).digest('hex'), runner: {name: runner.name, session: runner.session, target: runner.target}, policy, timeoutMs, maxSteps, record});
+    atomicJson(path.join(dir, 'inputs.json'), {schema: 'wayfinder-driving-inputs/1', task, graph, graphHash: createHash('sha256').update(JSON.stringify(graph)).digest('hex'), runner: {name: runner.name, session: runner.session, target: runner.target}, policy, timeoutMs, maxSteps, record, settle});
     check(); opened = true; await runner.open({signal: operationSignal});
     event('opened', {});
     if (record) { recordingAttempted = true; await runner.startRecording(recording.file, {signal: operationSignal}); recording.status = 'started'; }
@@ -57,7 +73,9 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
       lastAction = await runner.act(decision.action, {signal: operationSignal});
       event('action', lastAction);
       need(lastAction.observation, 'Action effect remains unobserved');
-      observation = lastAction.observation;
+      const wait = await settled(lastAction.observation);
+      event('settled', {fromObservationId: lastAction.observation.id, observationId: wait.observation.id, settled: wait.settled, snapshots: wait.snapshots, elapsedMs: wait.elapsedMs});
+      observation = wait.observation;
       history.push({action: decision.action, via: decision.via, execution: lastAction.execution, effect: lastAction.effect});
       if (history.length > 8) history.shift();
     }
