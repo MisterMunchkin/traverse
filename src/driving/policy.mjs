@@ -33,7 +33,7 @@ export function actionOptions(task, observation) {
     } else {
       for (const type of ['press', 'longpress']) {
         if (!actionTypes.includes(type)) continue;
-        const label = JSON.stringify(control.label || control.identifier || control.role);
+        const label = (control.candidateKind === 'tappable element' ? 'tappable element ' : '') + JSON.stringify(control.label || control.identifier || control.role);
         options.push({id: 'c' + options.length, description: type === 'press' ? `Press ${label}.` : `Long press ${label} for 800 ms.`, action: {observationId: observation.id, type, target: control.id}});
       }
     }

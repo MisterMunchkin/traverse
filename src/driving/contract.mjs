@@ -22,6 +22,15 @@ function roleOf(n, platform) {
 }
 const visible = n => n.visible !== false && n.visibleToUser !== false && n.hidden !== true && n.hiddenAbove !== true && n.hiddenBelow !== true && n.hiddenContentAbove !== true && n.hiddenContentBelow !== true;
 const enabled = n => n.enabled !== false && n.disabled !== true && n.interactionBlocked !== 'covered';
+function inferredTappability(n, role, platform) {
+  const generic = platform === 'android'
+    ? ['android.view.view', 'android.view.viewgroup', 'android.widget.framelayout', 'android.widget.linearlayout', 'android.widget.relativelayout']
+    : platform === 'ios' ? ['other', 'rctviewcomponentview'] : [];
+  if (!generic.includes(role) || [n.role, n.type].some(value => value != null && value !== '' && !generic.includes(String(value).toLowerCase())) ||
+    n.enabled !== true || n.editable === true || !String(n.label ?? '').trim() || n.hittable === false ||
+    (platform === 'android' && n.clickable === false)) return null;
+  return n.hittable === true ? 'hittable' : platform === 'android' && n.clickable === true ? 'clickable' : null;
+}
 
 // Android's top-level appBundleId can describe the session's requested app even
 // after another app opens. Node ownership is required before projecting app UI.
@@ -53,7 +62,7 @@ function androidAppNodes(nodes, target) {
     // Accept only noninteractive images in a known status bar's vertical band.
     const icon = root.type === 'android.widget.ImageView' && (!root.identifier || root.identifier === `${system}:id/wifi_signal`) && validRect(root.rect) && statusBands.some(r => root.rect.y >= r.y && root.rect.y + root.rect.height <= r.y + r.height);
     need((navigation || status || icon) && !['alert', 'dialog', 'textbox', 'securetextbox'].includes(role) &&
-      (navigation || (!semanticRoles.has(role) && n.hittable !== true && n.editable !== true)),
+      (navigation || (!semanticRoles.has(role) && n.hittable !== true && n.clickable !== true && n.editable !== true)),
     'Android system surface is not recognized passive chrome; foreground ownership is unknown', 'INVALID_OBSERVATION');
   }
   const appNodes = nodes.filter(n => n.bundleId === target.app);
@@ -82,11 +91,14 @@ export function normalizeObservation(data, {target = null, id = randomUUID()} = 
   const nodes = sourceNodes.map((n, i) => {
     need(object(n), 'Malformed snapshot node', 'INVALID_OBSERVATION');
     const role = roleOf(n, target?.platform), rawRef = n.ref;
+    const tappabilitySource = inferredTappability(n, role, target?.platform);
     const ref = typeof rawRef === 'string' && rawRef ? (rawRef.startsWith('@') ? rawRef : '@' + rawRef) : null;
     need(ref === null || /^@e\d+(?:~s\d+)?$/.test(ref), 'Unsupported snapshot reference', 'INVALID_OBSERVATION');
     return {id: 'control-' + i, index: n.index ?? i, parent: n.parentIndex ?? null, role, label: String(n.label ?? ''),
       identifier: n.identifier ?? null, value: role === 'securetextbox' ? null : (n.value ?? (role === 'textbox' ? '' : null)),
       visible: visible(n), enabled: enabled(n), hittable: n.hittable ?? null, ref, ...(n.rect ? {rect: n.rect} : {}),
+      ...(target?.platform === 'android' ? {clickable: n.clickable ?? null} : {}),
+      ...(tappabilitySource ? {candidateKind: 'tappable element', tappabilitySource} : {}),
       ...(target?.platform === 'android' && target.app ? {bundleId: n.bundleId} : {})};
   });
   const indices = new Map(nodes.map(n => [n.index, n]));
@@ -115,7 +127,8 @@ export function normalizeObservation(data, {target = null, id = randomUUID()} = 
   const active = leaves.length === 1 ? leaves[0] : null;
   // Only a unique innermost modal authorizes actions; unordered modal roots remain ambiguous.
   const inOverlay = node => !overlays.length || (active !== null && beneath(node, active));
-  const controls = nodes.filter(n => n.visible && n.enabled && n.hittable !== false && n.ref && ['button', 'link', 'textbox', 'switch', 'checkbox'].includes(n.role) && inOverlay(n));
+  const controls = nodes.filter(n => n.visible && n.enabled && n.hittable !== false && n.ref &&
+    (['button', 'link', 'textbox', 'switch', 'checkbox'].includes(n.role) || n.candidateKind === 'tappable element') && inOverlay(n));
   const semantic = nodes.map(({ref, ...n}) => n);
   return {schema: 'wayfinder-observation/1', id, target, capturedAt: new Date().toISOString(),
     fingerprint: hash({target, app: data.appBundleId ?? null, nodes: semantic}),
