@@ -42,6 +42,10 @@ if(${JSON.stringify(provider)}==='claude'){
   console.log(JSON.stringify({type:'assistant',message}));
   if(mode==='structured-duplicate')console.log(JSON.stringify({type:'assistant',message}));
   const modelUsage={[model]:{inputTokens:50,outputTokens:3},...(mode==='structured-auxiliary'||mode==='structured-missing-model'?{'claude-haiku-5-5':{inputTokens:7,outputTokens:1}}:{})};
+  if(mode==='structured-model-reports'){
+   modelUsage[model]={inputTokens:5,cacheCreationInputTokens:7,cacheReadInputTokens:11,outputTokens:3,costUSD:.015,contextWindow:200000,cacheCreation:{ephemeral5mInputTokens:7}};
+   modelUsage['claude-haiku-5-5']={inputTokens:2,cacheCreationInputTokens:3,cacheReadInputTokens:4,outputTokens:1,costUSD:.005};
+  }
   console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,structured_output:output,usage:{input_tokens:50,cache_creation_input_tokens:0,cache_read_input_tokens:0,output_tokens:3},modelUsage,total_cost_usd:.02}));
  }else{
  console.log(JSON.stringify({type:'system',subtype:'init',model:(mode==='wrong-model'||mode==='catalog-unavailable-wrong-model')?'other-model':model,tools:[],mcp_servers:[]}));
