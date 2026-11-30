@@ -86,3 +86,23 @@ test('settle limits are validated before a runner opens', async t => {
     await assert.rejects(drive({task, graph, runner, directory: directory(t), policy: 'frontier', frontier, settle}), /Settle limits/);
   assert.equal(runner.calls.includes('open'), false);
 });
+
+test('a snapshot failure while settling ends the attempt as failed without another action and keeps the acknowledged action', async t => {
+  const dir = directory(t), runner = transitionRunner(); let failNext = false;
+  const act = runner.act; runner.act = async action => { const r = await act(action); failNext = true; return r; };
+  const observe = runner.observe; runner.observe = async () => { if (failNext) throw Error('snapshot failed'); return observe(); };
+  const result = await drive({task, graph, runner, directory: dir, policy: 'frontier', frontier});
+  assert.equal(result.status, 'failed'); assert.equal(result.error, 'snapshot failed');
+  assert.deepEqual(runner.calls.filter(c => c.startsWith('press:')), ['press:Log in']);
+  assert.equal(result.lastAction.execution, 'acknowledged');
+  assert.ok(runner.calls.includes('close'));
+});
+
+test('cancellation while settling stops before the next decision and still closes the session', async t => {
+  const dir = directory(t), runner = transitionRunner(), controller = new AbortController(); let decisions = 0;
+  const act = runner.act; runner.act = async action => { const r = await act(action); controller.abort(); return r; };
+  const result = await drive({task, graph, runner, directory: dir, policy: 'frontier', signal: controller.signal, frontier: async q => { decisions++; return frontier(q); }});
+  assert.equal(result.status, 'cancelled'); assert.equal(result.exitCode, 130);
+  assert.equal(decisions, 1); assert.equal(events(dir).some(e => e.type === 'settled'), false);
+  assert.ok(runner.calls.includes('close'));
+});
