@@ -122,14 +122,15 @@ test('unknown actions and stale observation IDs fail before any UI command', asy
   assert.equal(f.calls.length, 1);
 });
 
-test('native class roles and Android class types preserve semantic buttons without promoting generic views', async () => {
+test('native class roles preserve semantic buttons and explicitly enabled hittable generic views', async () => {
   const {normalizeObservation} = await contract();
   for (const [platform, nodes] of [
     ['ios', [{type: 'Button', role: 'RCTViewComponentView'}, {type: 'Other', role: 'RCTViewComponentView'}]],
     ['android', [{type: 'android.widget.Button'}, {type: 'android.widget.TextView'}, {type: 'android.view.View'}]],
   ]) {
-    const o = normalizeObservation({nodes: nodes.map((n, i) => ({...n, label: i ? 'Text' : 'Dismiss', ref: `e${i}`, hittable: true}))}, {target: {platform}});
-    assert.deepEqual(o.controls.map(c => [c.role, c.label]), [['button', 'Dismiss']]);
+    const o = normalizeObservation({nodes: nodes.map((n, i) => ({...n, label: i ? 'Text' : 'Dismiss', ref: `e${i}`, enabled: true, hittable: true}))}, {target: {platform}});
+    assert.deepEqual(o.controls.map(c => [c.role, c.label]), [['button', 'Dismiss'], [platform === 'ios' ? 'rctviewcomponentview' : 'android.view.view', 'Text']]);
+    assert.equal(o.controls[1].candidateKind, 'tappable element');
   }
 });
 
