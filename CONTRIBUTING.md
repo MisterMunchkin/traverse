@@ -43,7 +43,7 @@ Existing output paths are refused. `--help` is read-only. Temporary installation
 
 ## CI
 
-[CI](.github/workflows/ci.yml) uses the same two installs and full check on a macOS arm64 runner with `.nvmrc`. It runs on pull requests and pushes to `main`; failed runs retain check reports as a short-lived Actions artifact. Actions are pinned to immutable revisions and the workflow has read-only repository permission. It neither publishes a package nor runs live models/devices.
+[CI](.github/workflows/ci.yml) uses the same two installs and full check on a macOS arm64 runner with `.nvmrc`. It runs on pull requests and pushes to `main`; completed runs retain check reports, including per-test timings, as a seven-day Actions artifact. The serial package suite has a bounded 20-minute aggregate budget; individual operation deadlines remain unchanged. Actions are pinned to immutable revisions and the workflow has read-only repository permission. It neither publishes a package nor runs live models/devices.
 
 A workflow definition is not a passed hosted run. Check its actual status before reporting CI success. Broader OS/runtime coverage and live native driving need separately scoped validation.
 
