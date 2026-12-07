@@ -4,13 +4,42 @@ import {need} from './contract.mjs';
 import {decisionContext, matchScreen, observedContext} from './context.mjs';
 
 const reportedKeys = ['frontierReportedInputTokens', 'frontierReportedOutputTokens', 'frontierReportedCacheCreationInputTokens', 'frontierReportedCacheReadInputTokens', 'frontierReportedApiCostUsd'];
-export const emptyAccounting = () => ({localCalls: 0, frontierCalls: 0, localInputTokens: 0, frontierInputTokens: 0, frontierOutputTokens: 0, costUsd: 0, ...Object.fromEntries(reportedKeys.map(key => [key, 0])), complete: true});
+export const emptyAccounting = () => ({localCalls: 0, frontierCalls: 0, localInputTokens: 0, frontierInputTokens: 0, frontierOutputTokens: 0, costUsd: 0, ...Object.fromEntries([...reportedKeys, ...modelTotalKeys].map(key => [key, 0])), frontierReportedModels: {}, complete: true});
 export function addAccounting(total, part) {
   for (const key of ['localCalls', 'frontierCalls']) total[key] += part[key];
   for (const key of ['localInputTokens', 'frontierInputTokens', 'frontierOutputTokens', 'costUsd', ...reportedKeys]) total[key] = total[key] === null || part[key] === null ? null : total[key] + part[key];
+  addModelReports(total, part);
   total.complete = total.complete && part.complete;
 }
 const quantity = n => Number.isFinite(n) && n >= 0 ? n : null;
+const modelTotalKeys = ['frontierModelReportedInputTokens', 'frontierModelReportedOutputTokens'];
+const modelMetricKeys = ['inputTokens', 'outputTokens', 'cacheCreationInputTokens', 'cacheReadInputTokens', 'apiCostUsd'];
+const sumQuantities = values => {
+  const numbers = values.map(quantity);
+  return numbers.every(n => n !== null) ? quantity(numbers.reduce((a, b) => a + b, 0)) : null;
+};
+function modelReports(models) {
+  if (!models || typeof models !== 'object' || Array.isArray(models) || !Object.keys(models).length)
+    return {frontierReportedModels: {}, frontierModelReportedInputTokens: null, frontierModelReportedOutputTokens: null};
+  const rows = Object.entries(models).map(([id, raw]) => {
+    const m = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    return [id, {inputTokens: sumQuantities([m.inputTokens, m.cacheCreationInputTokens, m.cacheReadInputTokens]),
+      outputTokens: quantity(m.outputTokens), cacheCreationInputTokens: quantity(m.cacheCreationInputTokens),
+      cacheReadInputTokens: quantity(m.cacheReadInputTokens), apiCostUsd: quantity(m.costUSD), reportedCalls: 1}];
+  });
+  return {frontierReportedModels: Object.fromEntries(rows),
+    frontierModelReportedInputTokens: sumQuantities(rows.map(([, m]) => m.inputTokens)),
+    frontierModelReportedOutputTokens: sumQuantities(rows.map(([, m]) => m.outputTokens))};
+}
+function addModelReports(total, part) {
+  for (const key of modelTotalKeys) total[key] = sumQuantities([total[key], part[key]]);
+  for (const [id, next] of Object.entries(part.frontierReportedModels)) {
+    const prior = Object.hasOwn(total.frontierReportedModels, id) ? total.frontierReportedModels[id]
+      : {...Object.fromEntries(modelMetricKeys.map(key => [key, 0])), reportedCalls: 0};
+    const row = {...Object.fromEntries(modelMetricKeys.map(key => [key, sumQuantities([prior[key], next[key]])])), reportedCalls: prior.reportedCalls + next.reportedCalls};
+    Object.defineProperty(total.frontierReportedModels, id, {value: row, enumerable: true, writable: true, configurable: true});
+  }
+}
 
 export function actionOptions(task, observation) {
   const options = [], fields = observation.controls.filter(c => c.role === 'textbox'), resolved = new Map();
@@ -92,7 +121,7 @@ export async function decideAction({task, observation, graph, history = [], poli
     if (!frontier) return escalation(localEscalation?.code ?? 'FRONTIER_REQUIRED');
     const responseSchema = {type: 'object', properties: {pick: {type: 'string', enum: [...options.map(o => o.id), 'none']}}, required: ['pick'], additionalProperties: false};
     accounting.frontierCalls++; accounting.frontierInputTokens = null; accounting.frontierOutputTokens = null; accounting.costUsd = null; accounting.complete = false;
-    for (const key of reportedKeys) accounting[key] = null;
+    for (const key of [...reportedKeys, ...modelTotalKeys]) accounting[key] = null;
     const result = await frontier({...handoff(), responseSchema, signal});
     need(result && (result.pick === 'none' || offered.some(o => o.id === result.pick)), 'Frontier choice was not offered');
     accounting.frontierInputTokens = quantity(result.usage?.inputTokens); accounting.frontierOutputTokens = quantity(result.usage?.outputTokens); accounting.costUsd = quantity(result.costUsd);
@@ -103,6 +132,7 @@ export async function decideAction({task, observation, graph, history = [], poli
     accounting.frontierReportedCacheCreationInputTokens = quantity(reported.cache_creation_input_tokens);
     accounting.frontierReportedCacheReadInputTokens = quantity(reported.cache_read_input_tokens);
     accounting.frontierReportedApiCostUsd = quantity(result.reportedApiCostUsd);
+    Object.assign(accounting, modelReports(result.reportedModelUsage));
     accounting.complete = [accounting.localInputTokens, accounting.frontierInputTokens, accounting.frontierOutputTokens, accounting.costUsd].every(n => n !== null);
     if (result.pick === 'none') return escalation('FRONTIER_NONE');
     return {kind: 'act', via: 'frontier', localEvidence, action: offered.find(o => o.id === result.pick).action, accounting, ...(localEscalation ? {localEscalation} : {})};
