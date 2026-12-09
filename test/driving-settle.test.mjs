@@ -77,6 +77,7 @@ test('a screen that keeps changing after an action proceeds after a bounded numb
   assert.equal(settled.length, 1);
   assert.equal(settled[0].settled, false);
   assert.equal(settled[0].snapshots, 3);
+  assert.equal(settled[0].reason, 'changing');
   assert.equal(result.status, 'step-limit', 'settling never takes an action or consumes a step');
 });
 
@@ -124,4 +125,12 @@ test('a screen that stays ambiguous proceeds at the bound and records why it nev
   const settled = events(dir).filter(e => e.type === 'settled');
   assert.equal(settled[0].settled, false); assert.equal(settled[0].snapshots, 3); assert.equal(settled[0].reason, 'screen-ambiguous');
   assert.equal(result.status, 'step-limit');
+});
+
+test('the live symptom: settling on a repeated two-screen snapshot no longer leads to a stale refusal before dispatch', async t => {
+  const dir = directory(t), runner = transitionRunner({hold: 2});
+  const result = await drive({task, graph, runner, directory: dir, policy: 'frontier', frontier});
+  assert.equal(result.status, 'verified', result.error ?? '');
+  assert.equal(events(dir).some(e => e.type === 'failure'), false);
+  assert.deepEqual(runner.calls.filter(c => c.startsWith('press:')), ['press:Log in', 'press:Forgot your password?']);
 });
