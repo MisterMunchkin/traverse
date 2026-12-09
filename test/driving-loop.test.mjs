@@ -67,6 +67,31 @@ test('bounded loop fills, saves and verifies live state before recording/closing
   assert.equal(JSON.parse(fs.readFileSync(result.resultFile)).status, 'verified');
 });
 
+test('history tells later decisions which offered control each action used and on which mapped screen', async t => {
+  const {drive} = await load(), r = runner(), requests = [];
+  const mapped = {...task, screenMap: {'/': [{label: 'Edit profile'}]}};
+  const result = await drive({runner: r, task: mapped, graph, directory: directory(t), policy: 'frontier', frontier: async q => {
+    requests.push(structuredClone(q));
+    return {pick: q.options.find(o => /Fill/.test(o.description))?.id ?? q.options.find(o => /Save/.test(o.description)).id};
+  }});
+  assert.equal(result.status, 'verified'); assert.equal(requests.length, 2);
+  const [first] = requests[1].state.history;
+  assert.equal(first.description, 'Fill "Name" with "Updated" (current "").');
+  assert.equal(first.screen, '/');
+  assert.equal(first.action.type, 'fill'); assert.equal(first.action.value, 'Updated');
+});
+
+test('history omits the screen when no screen map identifies one', async t => {
+  const {drive} = await load(), requests = [];
+  await drive({runner: runner(), task, graph, directory: directory(t), policy: 'frontier', frontier: async q => {
+    requests.push(structuredClone(q));
+    return {pick: q.options.find(o => /Fill/.test(o.description))?.id ?? q.options.find(o => /Save/.test(o.description)).id};
+  }});
+  const [first] = requests[1].state.history;
+  assert.equal(first.description, 'Fill "Name" with "Updated" (current "").');
+  assert.equal('screen' in first, false);
+});
+
 test('an acknowledged action is not task completion and exhausted attempts retain unknown usage', async t => {
   const {drive} = await load(), r = runner();
   const result = await drive({runner: r, task, graph, directory: directory(t), policy: 'frontier', maxSteps: 1, frontier: async () => ({pick: 'c1'})});
