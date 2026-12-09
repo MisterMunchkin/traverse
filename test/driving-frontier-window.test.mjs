@@ -67,13 +67,18 @@ test('frontier context "window" sends the matched screen window instead of the c
   assert.ok(JSON.stringify(request).length * 10 < JSON.stringify(g).length, 'request is a small fraction of the graph');
 });
 
-test('frontier context "complete" (the default) still expands a matched window to the whole graph', async () => {
-  for (const frontierContext of [undefined, 'complete']) {
-    let request; const g = graph();
-    await decideAction({task, observation: screen(), graph: g, policy: 'frontier', ...(frontierContext ? {frontierContext} : {}), frontier: async q => { request = q; return {pick: 'c0'}; }});
-    assert.equal(request.state.navigationGraph.nodes.length, g.nodes.length);
-    assert.equal(request.context.expandedFrom, 'screen-window'); assert.equal(request.context.window.scope, 'screen-window');
-  }
+// Requirement changed (owner decision 2026-12-09): window is the default; complete is an explicit override.
+test('the frontier gets the matched window by default', async () => {
+  let request; const g = graph();
+  await decideAction({task, observation: screen(), graph: g, policy: 'frontier', frontier: async q => { request = q; return {pick: 'c0'}; }});
+  assert.equal(request.context.scope, 'screen-window'); assert.deepEqual(request.state.navigationGraph.nodes.map(n => n.id), ['/start', '/next']);
+});
+
+test('frontier context "complete" expands a matched window to the whole graph', async () => {
+  let request; const g = graph();
+  await decideAction({task, observation: screen(), graph: g, policy: 'frontier', frontierContext: 'complete', frontier: async q => { request = q; return {pick: 'c0'}; }});
+  assert.equal(request.state.navigationGraph.nodes.length, g.nodes.length);
+  assert.equal(request.context.expandedFrom, 'screen-window'); assert.equal(request.context.window.scope, 'screen-window');
 });
 
 test('an unknown screen keeps the complete graph for the frontier even in window mode', async () => {
@@ -101,10 +106,10 @@ test('a route named in the goal keeps its owned edges and guards inside the anch
 });
 
 test('unknown frontier context is rejected before a runner opens, and drive records the chosen context', async t => {
-  await assert.rejects(decideAction({task, observation: screen(), graph: graph(), frontierContext: 'partial'}), /Frontier context must be complete or window/);
+  await assert.rejects(decideAction({task, observation: screen(), graph: graph(), frontierContext: 'partial'}), /Frontier context must be window or complete/);
   let opened = 0;
   const runner = {name: 'fixture', session: 'owned', target: {platform: 'ios', app: 'test.app'}, open: async () => opened++, close: async () => {}, screenshot: async () => {}, observe: async () => screen(), act: async () => { throw Error('unexpected'); }};
-  await assert.rejects(drive({task, graph: graph(), runner, directory: directory(t), frontierContext: 'partial'}), /Frontier context must be complete or window/);
+  await assert.rejects(drive({task, graph: graph(), runner, directory: directory(t), frontierContext: 'partial'}), /Frontier context must be window or complete/);
   assert.equal(opened, 0);
   const dir = directory(t);
   const r = await drive({task, graph: graph(), runner, directory: dir, frontierContext: 'window', ask: async () => { throw Error('local unavailable'); }});
@@ -148,4 +153,13 @@ test('a window-mode handoff keeps the unverified screen receipt and omitted coun
   assert.equal(Object.hasOwn(r.brief.context, 'window'), false);
   assert.deepEqual(r.brief.context.ui, {rows: observedContext(screen()).length, omittedRows: screen().nodes.filter(n => n.visible).length - observedContext(screen()).length});
   assert.ok(r.brief.context.ui.omittedRows > 0);
+});
+
+test('drive defaults to the window context and records it', async t => {
+  const runner = {name: 'fixture', session: 'owned', target: {platform: 'ios', app: 'test.app'}, open: async () => {}, close: async () => {}, screenshot: async () => {}, observe: async () => screen(), act: async () => { throw Error('unexpected'); }};
+  const dir = directory(t);
+  const r = await drive({task, graph: graph(), runner, directory: dir, ask: async () => { throw Error('local unavailable'); }});
+  assert.equal(r.status, 'needs-frontier'); assert.equal(r.frontierContext, 'window');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'inputs.json'))).frontierContext, 'window');
+  assert.equal(r.escalation.brief.context.scope, 'screen-window');
 });

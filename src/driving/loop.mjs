@@ -3,7 +3,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {directory, atomicJson, exists} from '../state.mjs';
 import {need, validateTask, expectationHolds} from './contract.mjs';
-import {decideAction, emptyAccounting, addAccounting, FRONTIER_CONTEXTS} from './policy.mjs';
+import {decideAction, emptyAccounting, addAccounting, FRONTIER_CONTEXTS, DEFAULT_FRONTIER_CONTEXT} from './policy.mjs';
 
 // The runtime supervisor completes teardown after work returns. Its failure is part of the attempt.
 export async function withDecisionRuntime({supervise, work, directory: dir, signal, record = false}) {
@@ -20,12 +20,12 @@ export async function withDecisionRuntime({supervise, work, directory: dir, sign
   return result;
 }
 
-export async function drive({runner, task, graph, directory: dir, ask, localModel, frontier, signal, maxSteps = 20, timeoutMs = 120000, policy = 'local-first', frontierContext = 'complete', record = false, onProgress = () => {}}) {
+export async function drive({runner, task, graph, directory: dir, ask, localModel, frontier, signal, maxSteps = 20, timeoutMs = 120000, policy = 'local-first', frontierContext = DEFAULT_FRONTIER_CONTEXT, record = false, onProgress = () => {}}) {
   validateTask(task, {graph});
   need(Number.isInteger(maxSteps) && maxSteps >= 1 && maxSteps <= 100, 'Step limit must be 1..100');
   need(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 1800000, 'Driving timeout must be 1..1800000ms');
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
-  need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be complete or window');
+  need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be window or complete');
   if (policy === 'frontier') need(typeof frontier === 'function', 'Frontier control requires an explicit frontier');
   directory(dir);
   const resultFile = path.join(dir, 'result.json'), eventsFile = path.join(dir, 'events.jsonl');

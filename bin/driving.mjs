@@ -34,8 +34,9 @@ export async function drivingMain(mode, args, {signal} = {}) {
       const saved=readSettings(path.resolve(v.project??process.cwd()));
       const policy = v.policy ?? saved?.driving.policy ?? 'local-first', maxSteps = Number(v['max-steps'] ?? saved?.driving.maxSteps ?? 20), timeoutMs = Number(v['timeout-ms'] ?? saved?.driving.timeoutMs ?? 120000);
       need(['local-first', 'frontier'].includes(policy), 'Policy must be local-first or frontier');
-      const frontierContext = v['frontier-context'] ?? 'complete';
-      need(['complete', 'window'].includes(frontierContext), `Unknown --frontier-context ${JSON.stringify(frontierContext)}; use complete (default) or window`);
+      const {FRONTIER_CONTEXTS, DEFAULT_FRONTIER_CONTEXT} = await import('../src/driving/policy.mjs');
+      const frontierContext = v['frontier-context'] ?? DEFAULT_FRONTIER_CONTEXT;
+      need(FRONTIER_CONTEXTS.includes(frontierContext), `Unknown --frontier-context ${JSON.stringify(frontierContext)}; use window (default) or complete`);
       need(Number.isInteger(maxSteps) && maxSteps >= 1 && maxSteps <= 100, 'Step limit must be 1..100');
       need(Number.isInteger(timeoutMs) && timeoutMs >= 1 && timeoutMs <= 1800000, 'Timeout must be 1..1800000ms');
       const supplied=['provider','model','effort'].some(k=>v[k]!==undefined);
