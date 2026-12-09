@@ -59,7 +59,7 @@ export async function drivingMain(mode, args, {signal} = {}) {
       if (policy === 'local-first') {
         const {runtimeStatus} = await import('../src/model-setup.mjs'); runtime = await runtimeStatus({cacheDir: v['cache-dir'], deep: true});
         need(runtime.ready, 'Managed tev1 unavailable; run traverse setup before local-first driving');
-      } else need(!v['cache-dir'], '--cache-dir applies to local-first driving only');
+      } else { need(!v['cache-dir'], '--cache-dir applies to local-first driving only'); need(v['local-token-limit'] === undefined, '--local-token-limit applies to local-first driving only'); }
       const session = await newSession(project.root, options), dir = path.join(session.directory, 'drive'); directory(dir);
       atomicJson(path.join(dir, 'graph-identity.json'), project.graphStatus);
       const {runProcess} = await import('../src/runtime/process.mjs');

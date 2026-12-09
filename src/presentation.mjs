@@ -102,7 +102,7 @@ export function drivingHelpText(mode, options) {
     'Without saved limits: 20 actions and 120000ms. Targets and recording are per run.',
     'An explicit --frontier-config overrides the saved provider; do not mix provider flags.',
     '--local-token-limit N gates local (tev1) choices at N estimated input tokens (default 1500, the',
-    '  research setting; at most 6000). Higher values are an experiment. Per run only.',
+    '  research setting; at most 4000). Higher values are an experiment. local-first only; per run only.',
     'Task declares goal, optional field inputs and nonempty exact UI expectations.',
     'Create/delete devices are unsupported. Automatic close preserves the device.',
   ].join('\n');

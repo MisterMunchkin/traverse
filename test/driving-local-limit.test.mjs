@@ -44,8 +44,24 @@ test('raising the token limit leaves the 0.819 acceptance margin in force', asyn
 });
 
 test('the local token limit must be an integer within what the pinned model context can hold', async () => {
-  for (const localTokenLimit of [0, -1, 1500.5, '2400', 6001, null])
+  assert.equal(policy.MAX_LOCAL_TOKEN_LIMIT, 4000);
+  for (const localTokenLimit of [0, -1, 1500.5, '2400', 4001, null])
     await assert.rejects(decideAction({task, observation: snapshot(), graph: graph(), localTokenLimit, ask: async q => sure(q)}), /Local token limit/);
+});
+
+test('the local token limit widens only what tev1 sees; the frontier brief is the one built at 1,500', async () => {
+  // An unrelated route makes the complete graph larger than the retrieved one, so the two limits pick different windows.
+  const wider = () => { const g = graph(); g.nodes.push(route('/elsewhere')); g.edges.push({owner: '/elsewhere', from: '/elsewhere', to: '/done', label: 'Elsewhere', kind: 'action', conditions: [], source: {file: 'elsewhere.tsx', line: 2}}); return g; };
+  const base = await decideAction({task, observation: snapshot(), graph: wider(), ask: async q => sure(q)});
+  const raised = await decideAction({task, observation: snapshot(), graph: wider(), localTokenLimit: 2400, ask: async q => unsure(q)});
+  assert.equal(base.brief.localEscalation.code, 'CONTEXT_LIMIT');
+  assert.equal(raised.brief.localEscalation.code, 'LOW_MARGIN');
+  assert.equal(raised.localContext.scope, 'complete');
+  assert.notEqual(base.brief.context.scope, 'complete');
+  assert.deepEqual(raised.brief.state, base.brief.state);
+  assert.deepEqual(raised.brief.context, base.brief.context);
+  assert.equal(raised.brief.context.budget.limitTokens, 1500);
+  for (const [budget, limit] of [[raised.localContext.budget, 2400], [base.localContext.budget, 1500]]) assert.deepEqual([budget.limitTokens, budget.graphTokenBudget], [limit, Math.max(0, limit - budget.reservedTokens)]);
 });
 
 test('drive records the local token limit in its inputs and result, defaulting to 1,500', async t => {
