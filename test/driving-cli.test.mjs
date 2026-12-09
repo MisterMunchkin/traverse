@@ -122,3 +122,15 @@ test('CLI validates screenMap routes before session startup and preserves edits 
   const ui = Object.values(JSON.parse(fs.readFileSync(f.state)))[0];
   assert.equal(ui.committed, 'Updated');assert.equal(ui.active, false);
 });
+
+test('CLI local token limit flag records the opt-in limit, defaults to 1,500 and rejects invalid values before opening a session', t => {
+  const f = drivingFixture(t); run(f, ['init', '--json']);
+  const drive = (session, extra, code) => run(f, ['drive', '--task', f.task, '--session', session, '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, ...extra, ...flags(f)], code);
+  for (const bad of ['0', '2400.5', 'lots', '6001']) {
+    const rejected = drive('bad-limit-' + bad.replace(/\W/g, ''), ['--local-token-limit', bad], 1);
+    assert.match(rejected.error ?? JSON.stringify(rejected), /--local-token-limit must be an integer from 1 to 6000/);
+    assert.equal(fs.existsSync(path.join(f.project, '.wayfinder/local/sessions/bad-limit-' + bad.replace(/\W/g, ''))), false);
+  }
+  assert.equal(drive('raised-limit', ['--local-token-limit', '2400'], 0).localTokenLimit, 2400);
+  assert.equal(drive('default-limit', [], 0).localTokenLimit, 1500);
+});

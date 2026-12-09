@@ -70,14 +70,19 @@ export function actionOptions(task, observation) {
   return options;
 }
 
-export async function decideAction({task, observation, graph, history = [], policy = 'local-first', model = MODEL_PINS.model.name, ask = askChoice, frontier, signal}) {
+// 1,500 is the research setting. A higher limit is an opt-in experiment; the pinned model's 8,192-token
+// context leaves room for the estimator's observed ~1.3x undercount up to 6,000.
+export const DEFAULT_LOCAL_TOKEN_LIMIT = 1500, MAX_LOCAL_TOKEN_LIMIT = 6000;
+export const validLocalTokenLimit = limit => Number.isInteger(limit) && limit >= 1 && limit <= MAX_LOCAL_TOKEN_LIMIT;
+export async function decideAction({task, observation, graph, history = [], policy = 'local-first', localTokenLimit = DEFAULT_LOCAL_TOKEN_LIMIT, model = MODEL_PINS.model.name, ask = askChoice, frontier, signal}) {
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
+  need(validLocalTokenLimit(localTokenLimit), `Local token limit must be an integer from 1 to ${MAX_LOCAL_TOKEN_LIMIT}`);
   const accounting = emptyAccounting(), offered = actionOptions(task, observation), options = offered.map(({id, description}) => ({id, description}));
   const localOptions = [...options, ...(options.length < 2 ? [{id: 'none', description: 'None of the offered controls makes progress.'}] : [])];
   const instructions = `Goal: ${task.goal}\nChoose the current control that makes progress on this goal.`;
   const estimate = state => Math.ceil((JSON.stringify(state).length + instructions.length + JSON.stringify(localOptions).length) / 3);
-  const fits = state => estimate(state) <= 1500;
-  const budget = state => ({limitTokens: 1500, estimatedInputTokens: estimate(state), reservedTokens: estimate({...state, navigationGraph: {}}), graphTokenBudget: Math.max(0, 1500 - estimate({...state, navigationGraph: {}}))});
+  const fits = state => estimate(state) <= localTokenLimit;
+  const budget = state => ({limitTokens: localTokenLimit, estimatedInputTokens: estimate(state), reservedTokens: estimate({...state, navigationGraph: {}}), graphTokenBudget: Math.max(0, localTokenLimit - estimate({...state, navigationGraph: {}}))});
   const screen = matchScreen(task.screenMap, observation, graph);
   const {state, receipt: context, frontierState, frontierReceipt} = decisionContext({observed: observedContext(observation), overlays: observation.overlays.map(n => ({role: n.role, label: n.label})), modalScope: observation.modalScope, navigationGraph: graph, history: history.slice(-8),
     ...(screen ? {screen: {status: screen.status, route: screen.route, method: screen.method, runtimeRouteVerified: false}} : {})}, {goal: task.goal, controls: observation.controls, fits, screen});
