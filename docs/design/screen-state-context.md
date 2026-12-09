@@ -1,6 +1,6 @@
 # Screen-state map, windowed context and repeatable runs
 
-Status: proposal only. Nothing here changes the 1,500 estimated-token ceiling, the 0.819 acceptance margin or the character estimator, and nothing claims that native local decisions are validated. This note extends [native local-choice context](native-local-context.md). Its options A–D remain the decision framework for what the local model may receive.
+Status: proposal, with the owner's decisions recorded at the end (2026-12-09). Nothing here changes the 1,500 estimated-token ceiling, the 0.819 acceptance margin or the character estimator, and nothing claims that native local decisions are validated. This note extends [native local-choice context](native-local-context.md). Its options A–D remain the decision framework for what the local model may receive.
 
 ## Summary
 
@@ -56,7 +56,7 @@ Calibration limits:
 
 ### Artifact
 
-The map is a `traverse-screens` file (`schemaVersion: 1`), validated for schema and bounds on every load, like `screenMap`. It is written only by `traverse screens` commands, never by `drive`. Its location is an owner decision (decision 4). The recommendation is local by default, `.wayfinder/local/screens.json`, because learned UI text may be private. Keys are sorted and entries are ordered by graph node ID, so diffs stay stable.
+The map is a `traverse-screens` file (`schemaVersion: 1`), validated for schema and bounds on every load, like `screenMap`. It is written only by `traverse screens` commands, never by `drive`. It lives only under `.wayfinder/local/screens.json` (owner decision 4), because learned UI text may be private. Keys are sorted and entries are ordered by graph node ID, so diffs stay stable.
 
 ```json
 {
@@ -149,12 +149,12 @@ When a screen is matched, the frontier request and saved handoffs carry the same
 
 When the screen is unknown or ambiguous, the complete graph remains the frontier fallback. Better maps fix those cases; silently cutting context does not. The frontier remains limited to offered current controls, and UI text stays delimited data in the request, as today.
 
-Before adoption, a pre-registered native comparison runs on the owner's Mac:
+The owner made `window` the default on 2026-12-09, ahead of the full comparison. The first live evidence is one two-decision iOS journey, measured with the pending settle change (branch `fix/settle-after-action`). Both arms verified 3/3, but in those runs the second decision fell back to the complete graph because its screen marker matched twice. With a unique screen marker, the window arm verified 2 of 3 attempts, both decisions windowed, at about 10,790 provider-reported input tokens per run. The other attempt (the second) failed in preflight before any decision. For comparison, a complete-arm run of the same journey used about 219,855; the complete arm was not rerun with the unique marker. The pre-registered native comparison below still runs on the owner's Mac. A regression returns the default to `complete`:
 
 - **Journeys.** The four recorded single-decision journeys: dismiss and tap on iOS, and dismiss and tap on Android, gesture and three-button navigation. Add one multi-step journey with a guarded destination.
 - **Arms.** `--policy frontier` with `--frontier-context complete` against `window`. Same build, device, provider, model, effort and limits, 3 attempts per journey per arm, order alternated.
 - **Primary outcome.** Verified outcome per attempt. Failures and timeouts stay in the denominators.
-- **Regression rule.** On any journey, fewer verified window-arm attempts than verified complete-arm attempts blocks the default. Wrong-control actions are counted separately.
+- **Regression rule.** On any journey, fewer verified window-arm attempts than verified complete-arm attempts returns the default to `complete`. Wrong-control actions are counted separately.
 - **Also reported.** Provider-reported input tokens including the auxiliary call, estimates, frontier calls and wall time.
 
 A frontier change does not touch the research's local settings.
@@ -274,15 +274,15 @@ Each slice is one PR with failing-then-passing behaviour tests on synthetic fixt
 
 ## Not validated
 
-- No native decision by tev1. No evidence that the frontier window keeps decision quality. That needs the pre-registered comparison.
+- No native decision by tev1. Frontier-window decision quality rests on one iOS journey with 2 fully windowed verified runs. The pre-registered comparison is still required.
 - No map, link, drift or routine behaviour has run yet. Slices 2–4 are designs without token claims.
 - The 1.3× estimator ratio comes from one request. The bundle is one app with a one-route screen map.
 
-## Decisions for the owner
+## Owner decisions (2026-12-09)
 
-1. **Frontier window by default when a screen is matched**, with `--frontier-context complete` per run. Recommended after the pre-registered comparison passes. Until then, keep `complete` as the default and offer `window` as the opt-in.
-2. **Trimmed UI for the local input as well as the frontier.** Recommended: it drops only empty structure and repeated text, but it is a representation change for tev1.
-3. **The local path.** Option B alone is measured insufficient. Choose one: keep escalation (A); authorize a pre-registered option-C experiment using observed links; or run a separate ceiling experiment.
-4. **Where the map and routines live.** Recommended: local by default under `.wayfinder/local/`. Alternatively, track them beside the graph, which carries learned UI text into the app repository.
-5. **Drift default for routines with fills or destructive presses.** Handing back to the policy is the proposed default. `stop` is the conservative alternative.
-6. **Public aggregates.** Confirm that the aggregate figures in this note are acceptable in a public repository: node and observation counts, and token totals including the provider-reported total. No UI text, route names or graph facts are included.
+1. **Frontier context:** `window` is the default when a screen is matched, with `--frontier-context complete` as the per-run override. This was decided before the full comparison; a regression in that comparison returns the default to `complete`.
+2. **Trimmed UI:** the local input (tev1) gets the trimmed UI, the same as the frontier.
+3. **Local path:** keep escalation (option A) for now. No option-C or ceiling experiment is authorized, and the ceiling and margin stay unchanged.
+4. **Map and routines:** local only, under `.wayfinder/local/`.
+5. **Routine drift:** hand back to the policy by default, with no extra authority; `--on-drift stop` stays available.
+6. **Public aggregates:** the aggregate figures in this note may be published. They include no UI text, route names or graph facts.
