@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {directory, atomicJson, exists} from '../state.mjs';
 import {need, validateTask, expectationHolds} from './contract.mjs';
 import {decideAction, emptyAccounting, addAccounting} from './policy.mjs';
+import {matchScreen} from './context.mjs';
 
 // The runtime supervisor completes teardown after work returns. Its failure is part of the attempt.
 export async function withDecisionRuntime({supervise, work, directory: dir, signal, record = false}) {
@@ -41,16 +42,19 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
   const event = (type, detail) => { const value = {type, elapsedMs: performance.now() - start, ...detail}; fs.appendFileSync(eventsFile, JSON.stringify(value) + '\n'); onProgress(value); };
   function check() { if (operationSignal.aborted) throw Error(signal?.aborted ? 'CANCELLED' : 'DRIVING_TIMEOUT'); }
   // The returned observation is always the runner's latest one, so the next action names it.
+  // With a screenMap, a snapshot whose markers match more than one screen is still mid-transition
+  // even when it repeats; it never counts as settled.
+  const ambiguous = observation => task.screenMap !== undefined && matchScreen(task.screenMap, observation, graph).status === 'ambiguous';
   async function settled(first) {
     const begin = performance.now();
     let previous = first, snapshots = 0;
     while (snapshots < settle.snapshots && performance.now() - begin < settle.timeoutMs) {
       check();
       const next = await runner.observe({signal: operationSignal}); snapshots++;
-      if (next.fingerprint === previous.fingerprint) return {observation: next, settled: true, snapshots, elapsedMs: performance.now() - begin};
+      if (next.fingerprint === previous.fingerprint && !ambiguous(next)) return {observation: next, settled: true, snapshots, elapsedMs: performance.now() - begin};
       previous = next;
     }
-    return {observation: previous, settled: false, snapshots, elapsedMs: performance.now() - begin};
+    return {observation: previous, settled: false, snapshots, elapsedMs: performance.now() - begin, reason: ambiguous(previous) ? 'screen-ambiguous' : 'changing'};
   }
   try {
     atomicJson(path.join(dir, 'inputs.json'), {schema: 'wayfinder-driving-inputs/1', task, graph, graphHash: createHash('sha256').update(JSON.stringify(graph)).digest('hex'), runner: {name: runner.name, session: runner.session, target: runner.target}, policy, timeoutMs, maxSteps, record, settle});
@@ -74,7 +78,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
       event('action', lastAction);
       need(lastAction.observation, 'Action effect remains unobserved');
       const wait = await settled(lastAction.observation);
-      event('settled', {fromObservationId: lastAction.observation.id, observationId: wait.observation.id, settled: wait.settled, snapshots: wait.snapshots, elapsedMs: wait.elapsedMs});
+      event('settled', {fromObservationId: lastAction.observation.id, observationId: wait.observation.id, settled: wait.settled, snapshots: wait.snapshots, elapsedMs: wait.elapsedMs, ...(wait.reason ? {reason: wait.reason} : {})});
       observation = wait.observation;
       history.push({action: decision.action, via: decision.via, execution: lastAction.execution, effect: lastAction.effect});
       if (history.length > 8) history.shift();
