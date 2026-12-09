@@ -58,7 +58,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
       event('action', lastAction);
       need(lastAction.observation, 'Action effect remains unobserved');
       observation = lastAction.observation;
-      history.push({action: decision.action, description: decision.description, ...(decision.screen ? {screen: decision.screen} : {}), via: decision.via, execution: lastAction.execution, effect: lastAction.effect});
+      history.push({action: decision.action, description: decision.description, ...(decision.matchedRoute ? {matchedRoute: decision.matchedRoute} : {}), via: decision.via, execution: lastAction.execution, effect: lastAction.effect});
       if (history.length > 8) history.shift();
     }
   } catch (e) {

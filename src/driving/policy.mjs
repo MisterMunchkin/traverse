@@ -80,7 +80,7 @@ export async function decideAction({task, observation, graph, history = [], poli
   const budget = state => ({limitTokens: 1500, estimatedInputTokens: estimate(state), reservedTokens: estimate({...state, navigationGraph: {}}), graphTokenBudget: Math.max(0, 1500 - estimate({...state, navigationGraph: {}}))});
   const screen = matchScreen(task.screenMap, observation, graph);
   // History carries what was chosen and where, because control IDs are only meaningful within their own observation.
-  const chose = id => { const o = offered.find(x => x.id === id); return {action: o.action, description: o.description, ...(screen?.status === 'matched' ? {screen: screen.route} : {})}; };
+  const chose = id => { const o = offered.find(x => x.id === id); return {action: o.action, description: o.description, ...(screen?.status === 'matched' ? {matchedRoute: screen.route} : {})}; };
   const {state, receipt: context, frontierState, frontierReceipt} = decisionContext({observed: observedContext(observation), overlays: observation.overlays.map(n => ({role: n.role, label: n.label})), modalScope: observation.modalScope, navigationGraph: graph, history: history.slice(-8),
     ...(screen ? {screen: {status: screen.status, route: screen.route, method: screen.method, runtimeRouteVerified: false}} : {})}, {goal: task.goal, controls: observation.controls, fits, screen});
   context.budget = budget(state);
