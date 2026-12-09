@@ -83,6 +83,19 @@ test('history names the offered control each action used and the route matched w
   assert.equal(fill.action.type, 'fill'); assert.equal(fill.action.value, 'Updated');
 });
 
+test('a local tev1 choice records the same description and matched route in history', async t => {
+  const {drive} = await load(), asks = [];
+  const mapped = {...task, screenMap: {'/': [{label: 'Edit profile'}]}};
+  const result = await drive({runner: runner(), task: mapped, graph, directory: directory(t), policy: 'local-first', ask: async q => {
+    asks.push(q); const pick = (q.options.find(o => /Fill/.test(o.description)) ?? q.options.find(o => /Save/.test(o.description))).id;
+    return {choice: pick, confidence: .99, probabilities: Object.fromEntries(q.options.map(o => [o.id, o.id === pick ? .99 : .01])), raw: {usage: {input_tokens: 12}}, elapsedMs: 1};
+  }, frontier: async () => { throw Error('no frontier expected'); }});
+  assert.equal(result.status, 'verified'); assert.equal(asks.length, 2);
+  const [first] = JSON.parse(asks[1].state).history;
+  assert.equal(first.via, 'tev1');
+  assert.equal(first.description, 'Fill "Name" with "Updated" (current "").'); assert.equal(first.matchedRoute, '/');
+});
+
 test('history records no route when no screen map identifies the screen', async t => {
   const {drive} = await load();
   for (const screenMap of [undefined, {'/': [{label: 'Not on screen'}]}]) {
