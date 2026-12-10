@@ -53,7 +53,7 @@ traverse init --check --json
 
 For a repository dev dependency, prefix these commands with `npm exec --` (for example, `npm exec -- traverse init`). Commit the packaged tarball and dependency lockfile; CLI installation is repo-local, while optional machine-model installation stays in the shared user cache. See the [installation guide](../README.md).
 
-`drive` reads saved defaults. Override `--policy`, `--max-steps`, `--timeout-ms`, `--provider`, `--model` or `--effort` for one run without saving. Changing provider requires an explicit model **and** effort for that provider. An explicit `--frontier-config FILE` uses the existing external command integration instead; it cannot be combined with provider/model/effort run flags. Older projects with no settings still work with an explicit external frontier, or return a saved escalation when none is configured.
+`drive` reads saved defaults. Override `--policy`, `--max-steps`, `--timeout-ms`, `--provider`, `--model` or `--effort` for one run without saving. `--frontier-context window|complete` (default `window`) is a per-run flag with no saved default; see [driving](driving.md#moving-screen-windows). Changing provider requires an explicit model **and** effort for that provider. An explicit `--frontier-config FILE` uses the existing external command integration instead; it cannot be combined with provider/model/effort run flags. Older projects with no settings still work with an explicit external frontier, or return a saved escalation when none is configured.
 
 ## Provider prerequisites and evidence
 
