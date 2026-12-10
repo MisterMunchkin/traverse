@@ -50,7 +50,8 @@ export async function createStructuredAgent({settings,directory:dir,env=process.
     result=JSON.parse(receipt.stdout);
    }else{
     const args=[...claudeRestrictedArgs(),'--model',settings.model,...(settings.effort==='default'?[]:['--effort',settings.effort]),'--system-prompt',systemInstructions,'--json-schema',JSON.stringify(body.responseSchema)];
-    receipt=await runProcess(command,args,{cwd,env:cleanEnv,input:JSON.stringify(body),timeoutMs,signal:combined,maxBytes:8*1024*1024});
+    // Claude Code otherwise sends each prompt to an auxiliary model as well, roughly doubling decision tokens.
+    receipt=await runProcess(command,args,{cwd,env:{...cleanEnv,CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1'},input:JSON.stringify(body),timeoutMs,signal:combined,maxBytes:8*1024*1024});
     const events=receipt.stdout.trim().split('\n').map(line=>JSON.parse(line));
     const {init,final,auxiliary}=claudeOutput(events,settings.model,body.responseSchema);
     const u=final.usage??{},input=[u.input_tokens,u.cache_creation_input_tokens,u.cache_read_input_tokens];
