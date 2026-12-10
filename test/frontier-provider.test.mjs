@@ -59,6 +59,12 @@ test('a per-run effort override reaches Codex without saving over project defaul
  const r=run(['drive','--task',f.task,'--session','effort-override','--platform','web','--app','http://fixture','--agent-device',f.executable,'--effort','high','--json']);assert.equal(r.status,'verified');assert.equal(r.preferences.frontier.effort,'high');assert.deepEqual(fs.readFileSync(file),before);
 });
 
+test('Claude decisions run without Claude Code non-essential model calls, whatever the caller environment says',async t=>{
+ const f=fixture(t,'claude'),frontier=await createFrontier({settings:f.profile,directory:path.join(f.dir,'evidence'),env:{...f.env,CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'0'}});
+ assert.equal((await frontier(request)).pick,'c0');
+ const decisions=fs.readFileSync(f.log,'utf8').trim().split('\n').map(JSON.parse).filter(x=>x.args?.includes('--json-schema'));
+ assert.equal(decisions.length,1);assert.equal(decisions[0].nonessentialTraffic,'1');
+});
 test('Claude rejects a non-first-party backend even with OAuth-shaped status',async t=>{
  const f=fixture(t,'claude','wrong-auth-provider');await assert.rejects(createFrontier({settings:f.profile,directory:path.join(f.dir,'evidence'),env:f.env}),/subscription|first.party/i);assert.equal(fs.existsSync(f.pid),false);
 });
