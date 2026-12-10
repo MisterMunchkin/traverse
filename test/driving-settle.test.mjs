@@ -25,12 +25,12 @@ const sheet = [{type: 'Other', label: 'Continue to example.com'}];
 const snapshot = nodes => normalizeObservation({nodes: nodes.map((n, index) => ({index, ...n}))}, {target});
 function directory(t) { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'traverse-settle-'))); t.after(() => fs.rmSync(d, {recursive: true, force: true})); return d; }
 
-function transitionRunner({changing = false} = {}) {
-  let screen = 'welcome', pending = null, last = null, observes = 0, spinning = false;
+function transitionRunner({changing = false, hold = 1, mixedForever = false} = {}) {
+  let screen = 'welcome', pending = null, pendingLeft = 0, last = null, observes = 0, spinning = false;
   const calls = [];
   const current = () => {
     if (spinning) return snapshot([...signIn, {type: 'Other', label: 'Loading ' + observes}]);
-    if (pending) { const nodes = pending; pending = null; return snapshot(nodes); }
+    if (pending) { const nodes = pending; if (!mixedForever && --pendingLeft <= 0) pending = null; return snapshot(nodes); }
     return snapshot(screen === 'welcome' ? welcome : screen === 'sign-in' ? signIn : [...signIn, ...sheet]);
   };
   const observe = async () => { observes++; calls.push('observe'); last = current(); return last; };
@@ -44,7 +44,7 @@ function transitionRunner({changing = false} = {}) {
       const label = fresh.controls.find(c => c.id === action.target)?.label;
       calls.push('press:' + label);
       if (label === 'Log in' && changing) spinning = true;
-      else if (label === 'Log in') { screen = 'sign-in'; pending = [...welcome, ...signIn]; }
+      else if (label === 'Log in') { screen = 'sign-in'; pending = [...welcome, ...signIn]; pendingLeft = hold; }
       if (label === 'Forgot your password?') screen = 'sheet';
       return {action, execution: 'acknowledged', effect: 'unverified', observation: await observe()};
     }};
@@ -77,6 +77,7 @@ test('a screen that keeps changing after an action proceeds after a bounded numb
   assert.equal(settled.length, 1);
   assert.equal(settled[0].settled, false);
   assert.equal(settled[0].snapshots, 3);
+  assert.equal(settled[0].reason, 'changing');
   assert.equal(result.status, 'step-limit', 'settling never takes an action or consumes a step');
 });
 
@@ -105,4 +106,31 @@ test('cancellation while settling stops before the next decision and still close
   assert.equal(result.status, 'cancelled'); assert.equal(result.exitCode, 130);
   assert.equal(decisions, 1); assert.equal(events(dir).some(e => e.type === 'settled'), false);
   assert.ok(runner.calls.includes('close'));
+});
+
+test('a transition that holds still with both screens present is not settled until one screen matches', async t => {
+  const dir = directory(t), runner = transitionRunner({hold: 3}), requests = [];
+  const result = await drive({task, graph, runner, directory: dir, policy: 'frontier', frontier: async q => { requests.push(q); return frontier(q); }});
+  assert.equal(result.status, 'verified', result.error ?? '');
+  assert.equal(requests[1].context.screen.status, 'matched', 'the second decision is not made on the mixed snapshot');
+  assert.equal(requests[1].context.screen.route, '/sign-in');
+  const first = events(dir).find(e => e.type === 'settled');
+  assert.equal(first.settled, true); assert.ok(first.snapshots >= 3, 'identical mixed snapshots did not count as settled');
+});
+
+test('a screen that stays ambiguous proceeds at the bound and records why it never settled', async t => {
+  const dir = directory(t), runner = transitionRunner({mixedForever: true});
+  const result = await drive({task, graph, runner, directory: dir, policy: 'frontier', maxSteps: 1, settle: {snapshots: 3, timeoutMs: 60000},
+    frontier: async q => ({pick: q.options.find(o => o.description.includes('Log in')).id})});
+  const settled = events(dir).filter(e => e.type === 'settled');
+  assert.equal(settled[0].settled, false); assert.equal(settled[0].snapshots, 3); assert.equal(settled[0].reason, 'screen-ambiguous');
+  assert.equal(result.status, 'step-limit');
+});
+
+test('the live symptom: settling on a repeated two-screen snapshot no longer leads to a stale refusal before dispatch', async t => {
+  const dir = directory(t), runner = transitionRunner({hold: 2});
+  const result = await drive({task, graph, runner, directory: dir, policy: 'frontier', frontier});
+  assert.equal(result.status, 'verified', result.error ?? '');
+  assert.equal(events(dir).some(e => e.type === 'failure'), false);
+  assert.deepEqual(runner.calls.filter(c => c.startsWith('press:')), ['press:Log in', 'press:Forgot your password?']);
 });
