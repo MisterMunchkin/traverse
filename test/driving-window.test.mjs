@@ -56,9 +56,11 @@ test('window retains guarded candidates, redirects and only precisely associated
  assert.equal(window.sites.length,1);assert.equal(window.sites[0].conditions[0].expression,'available');
 });
 
-test('oversized essential window escalates and frontier receives the complete semantic graph',async()=>{
+// Requirement changed (owner decision 2026-12-09): window is the default frontier context, so these
+// three tests now request the complete-graph behaviour they cover explicitly.
+test('oversized essential window escalates and frontier context complete receives the complete semantic graph',async()=>{
  const g=graph();g.nodes[0].guards=[{expression:'essential '.repeat(600),truthy:true}];let frontierRequest;
- const r=await decideAction({task,observation:snapshot(),graph:g,ask:async()=>{throw Error('must not call');},frontier:async q=>{frontierRequest=q;return {pick:'c0'};}});
+ const r=await decideAction({task,observation:snapshot(),graph:g,frontierContext:'complete',ask:async()=>{throw Error('must not call');},frontier:async q=>{frontierRequest=q;return {pick:'c0'};}});
  assert.equal(r.localEscalation.code,'CONTEXT_LIMIT');assert.equal(r.via,'frontier');
  assert.equal(frontierRequest.state.navigationGraph.nodes.length,g.nodes.length);
  assert.equal(frontierRequest.state.navigationGraph.nodes[0].guards[0].expression,g.nodes[0].guards[0].expression);
@@ -95,7 +97,7 @@ test('drive reanchors after each action, keeps the full graph receipt and comple
 
 test('drive does not retain a prior anchor after an unrecognized screen, and invalid routes never open a runner',async t=>{
  let step=0,opened=0,asked=0;
- const runner={name:'fixture',session:'owned',target:{platform:'ios',app:'test.app'},open:async()=>opened++,close:async()=>{},screenshot:async()=>{},observe:async()=>snapshot(),act:async()=>{step++;return {execution:'acknowledged',observation:snapshot('unmapped')};}};
+ const runner={name:'fixture',session:'owned',target:{platform:'ios',app:'test.app'},open:async()=>opened++,close:async()=>{},screenshot:async()=>{},observe:async()=>snapshot(step?'unmapped':'welcome'),act:async()=>{step++;return {execution:'acknowledged',observation:snapshot('unmapped')};}};
  const r=await drive({task,graph:graph(),runner,directory:directory(t),ask:async q=>{asked++;return choice(q);}});
  assert.equal(r.status,'needs-frontier');assert.equal(r.escalation.reason,'SCREEN_UNKNOWN');assert.equal(asked,1);assert.equal(step,1);
  await assert.rejects(drive({task:{...task,screenMap:{'/missing':[{identifier:'screen-welcome'}]}},graph:graph(),runner,directory:directory(t)}),/screenMap/);
@@ -128,18 +130,18 @@ test('a screen-marker change before dispatch invalidates an otherwise unchanged 
  assert.deepEqual(calls,['snapshot','snapshot']);
 });
 
-test('no-controls handoff expands the anchored window and preserves its original receipt',async()=>{
+test('frontier context complete expands a no-controls handoff and preserves its original receipt',async()=>{
  const o=normalizeObservation({nodes:[{identifier:'screen-welcome',label:'Welcome'}]});
- const g=graph();const r=await decideAction({task,observation:o,graph:g,ask:async()=>{throw Error('unexpected');}});
+ const g=graph();const r=await decideAction({task,observation:o,graph:g,frontierContext:'complete',ask:async()=>{throw Error('unexpected');}});
  assert.equal(r.reason,'NO_CONTROLS');assert.equal(r.brief.context.scope,'complete');
  assert.equal(r.brief.state.navigationGraph.nodes.length,g.nodes.length);
  assert.equal(r.brief.context.window.scope,'screen-window');assert.equal(r.brief.context.window.screen.route,'/welcome');
  assert.equal(r.brief.context.window.omitted.nodes,139);
 });
 
-test('over-budget window handoff keeps the rejected window budget separately from expanded context',async()=>{
+test('frontier context complete keeps the rejected window budget separately from the expanded context',async()=>{
  const g=graph();g.nodes[0].guards=[{expression:'essential '.repeat(600),truthy:true}];
- const r=await decideAction({task,observation:snapshot(),graph:g});
+ const r=await decideAction({task,observation:snapshot(),graph:g,frontierContext:'complete'});
  assert.equal(r.reason,'CONTEXT_LIMIT');assert.equal(r.localEvidence,null);
  const full=r.brief.context,window=full.window;
  assert.equal(window.scope,'screen-window');assert.equal(window.omitted.nodes,139);
