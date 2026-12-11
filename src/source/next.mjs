@@ -5,9 +5,9 @@ import {CONTRACT, manifest, sourceFingerprint, sha} from '../extractor-pipeline/
 import {parseTsx, loc, unwrap, attrValue, attrExpression, hasSpread, findFunction} from './ast.mjs';
 
 const literal = value => value?.kind === 'literal' ? value.value : undefined;
-const sourceAt = (sf, node) => ({...loc(sf, node), endLine: sf.getLineAndCharacterOfPosition(node.end).line + 1, excerpt: node.getText(sf).slice(0, 260)});
-const fail = (sf, node, message) => { throw Error(`${sf.fileName}:${loc(sf, node).line}: ${message}`); };
-function conditions(sf, node) {
+export const sourceAt = (sf, node) => ({...loc(sf, node), endLine: sf.getLineAndCharacterOfPosition(node.end).line + 1, excerpt: node.getText(sf).slice(0, 260)});
+export const fail = (sf, node, message) => { throw Error(`${sf.fileName}:${loc(sf, node).line}: ${message}`); };
+export function conditions(sf, node) {
   const result = [];
   for (let n = node.parent; n; n = n.parent) {
     let expression, truthy = true;
@@ -18,7 +18,7 @@ function conditions(sf, node) {
   }
   return result;
 }
-function targets(sf, expression) {
+export function targets(sf, expression) {
   const n = expression && unwrap(expression);
   if (!n) return [];
   if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return [{path: n.text, conditions: []}];
@@ -30,7 +30,7 @@ function targets(sf, expression) {
   // Templates, URL objects, variables and computed values remain uncertain.
   return [];
 }
-function localFile(files, file, spec, aliases) {
+export function localFile(files, file, spec, aliases) {
   let stem;
   const alias = Object.keys(aliases).sort().find(key => spec.startsWith(key.slice(0, -1)));
   if (alias) stem = aliases[alias][0].replace(/^\.\//, '').replace('*', spec.slice(alias.length - 1));
