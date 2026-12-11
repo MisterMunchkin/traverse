@@ -123,6 +123,22 @@ test('CLI validates screenMap routes before session startup and preserves edits 
   assert.equal(ui.committed, 'Updated');assert.equal(ui.active, false);
 });
 
+test('CLI frontier context flag records window mode and rejects unknown values before opening a session', t => {
+  const f = drivingFixture(t); run(f, ['init', '--json']);
+  const drive = (session, context, code) => run(f, ['drive', '--task', f.task, '--session', session, '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, '--frontier-context', context, ...flags(f)], code);
+  const rejected = drive('bad-context', 'partial', 1);
+  assert.match(rejected.error ?? JSON.stringify(rejected), /Unknown --frontier-context "partial"; use window \(default\) or complete/);
+  assert.equal(fs.existsSync(path.join(f.project, '.wayfinder/local/sessions/bad-context')), false);
+  const result = drive('window-context', 'window', 0);
+  assert.equal(result.status, 'verified'); assert.equal(result.frontierContext, 'window');
+});
+
+test('CLI drive defaults to the window frontier context', t => {
+  const f = drivingFixture(t); run(f, ['init', '--json']);
+  const result = run(f, ['drive', '--task', f.task, '--session', 'default-context', '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, ...flags(f)]);
+  assert.equal(result.status, 'verified'); assert.equal(result.frontierContext, 'window');
+});
+
 test('CLI local token limit flag defaults to 1,500 and is refused before a session opens when invalid or when tev1 is not used', t => {
   const f = drivingFixture(t); run(f, ['init', '--json']);
   const drive = (session, extra, code) => run(f, ['drive', '--task', f.task, '--session', session, '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, ...extra, ...flags(f)], code);

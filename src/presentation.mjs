@@ -89,7 +89,7 @@ export function drivingHelpText(mode, options) {
   const usage = {
     device: ['traverse device capabilities [--json]', 'traverse device list --platform ios|android [--json]', 'traverse device boot|shutdown --platform ios|android --device ID [--json]'],
     session: ['traverse session open --session NAME --platform web|ios|android --app APP [--device ID]', 'traverse session observe --session NAME [--json]', 'traverse session act --session NAME --action FILE [--json]', 'traverse session close --session NAME [--shutdown] [--json]'],
-    drive: ['traverse drive --task FILE --session NAME --platform web|ios|android --app APP [--device ID]', '  [--policy local-first|frontier] [--frontier-config FILE] [--cache-dir DIR]', '  [--provider codex|claude --model ID --effort LEVEL]', '  [--local-token-limit N] [--record] [--max-steps N] [--timeout-ms N] [--json]'],
+    drive: ['traverse drive --task FILE --session NAME --platform web|ios|android --app APP [--device ID]', '  [--policy local-first|frontier] [--frontier-config FILE] [--cache-dir DIR]', '  [--provider codex|claude --model ID --effort LEVEL]', '  [--frontier-context window|complete] [--local-token-limit N] [--record] [--max-steps N] [--timeout-ms N] [--json]'],
   };
   return [`${t.brand} — ${mode}`, '', t.heading('Usage'), ...usage[mode].map(s => '  ' + s), '',
     '  --project DIRECTORY  Explicit supported project (default: current directory)',
@@ -101,6 +101,8 @@ export function drivingHelpText(mode, options) {
     'Driving reads .wayfinder/settings.json; explicit run flags override without saving.',
     'Without saved limits: 20 actions and 120000ms. Targets and recording are per run.',
     'An explicit --frontier-config overrides the saved provider; do not mix provider flags.',
+    '--frontier-context window (default) sends frontier requests and handoffs only a matched screenMap',
+    '  window (unknown screens still send the whole graph); complete always sends the whole graph. Per run only.',
     '--local-token-limit N gates local (tev1) choices at N estimated input tokens (default 1500, the',
     '  research setting; at most 4000). Higher values are an experiment. local-first only; per run only.',
     'Task declares goal, optional field inputs and nonempty exact UI expectations.',

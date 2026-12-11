@@ -13,7 +13,7 @@ const args=process.argv.slice(2),log=${JSON.stringify(log)},mode=${JSON.stringif
 if(args[0]==='--version'){console.log(${JSON.stringify(provider==='codex'?'codex-cli 0.163.0':'2.1.292 (Claude Code)')});process.exit(0);}
 if(args[0]==='auth'&&args[1]==='status'){console.log(JSON.stringify({loggedIn:true,authMethod:'claude.ai',apiProvider:mode==='wrong-auth-provider'?'bedrock':'firstParty'}));process.exit(0);}
 fs.writeFileSync(${JSON.stringify(pid)},String(process.pid));
-fs.appendFileSync(log,JSON.stringify({args,envKeys:Object.keys(process.env).filter(k=>/API_KEY$/.test(k)),pid:process.pid})+'\\n');
+fs.appendFileSync(log,JSON.stringify({args,envKeys:Object.keys(process.env).filter(k=>/API_KEY$/.test(k)),nonessentialTraffic:process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC??null,pid:process.pid})+'\\n');
 function adapterAnswer(payload){
  fs.appendFileSync(log,JSON.stringify({author:payload})+'\\n');
  if(mode==='adapter-repair'&&!payload.previousDiagnostic)return {files:[{path:'../escape.mjs',source:'bad'}]};
