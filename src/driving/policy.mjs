@@ -71,27 +71,38 @@ export function actionOptions(task, observation) {
 }
 
 export const FRONTIER_CONTEXTS = ['window', 'complete'], DEFAULT_FRONTIER_CONTEXT = 'window';
-export async function decideAction({task, observation, graph, history = [], policy = 'local-first', frontierContext = DEFAULT_FRONTIER_CONTEXT, model = MODEL_PINS.model.name, ask = askChoice, frontier, signal}) {
+// 1,500 is the research setting. A higher limit is an opt-in experiment for tev1 only. The pinned model's
+// parameters set num_ctx 8192; 4,000 keeps a 1.3x estimator undercount (seen once) well inside it.
+export const DEFAULT_LOCAL_TOKEN_LIMIT = 1500, MAX_LOCAL_TOKEN_LIMIT = 4000;
+export const validLocalTokenLimit = limit => Number.isInteger(limit) && limit >= 1 && limit <= MAX_LOCAL_TOKEN_LIMIT;
+export async function decideAction({task, observation, graph, history = [], policy = 'local-first', frontierContext = DEFAULT_FRONTIER_CONTEXT, localTokenLimit = DEFAULT_LOCAL_TOKEN_LIMIT, model = MODEL_PINS.model.name, ask = askChoice, frontier, signal}) {
   need(['local-first', 'frontier'].includes(policy), 'Unknown driving policy');
   need(FRONTIER_CONTEXTS.includes(frontierContext), 'Frontier context must be window or complete');
+  need(validLocalTokenLimit(localTokenLimit), `Local token limit must be an integer from 1 to ${MAX_LOCAL_TOKEN_LIMIT}`);
   const accounting = emptyAccounting(), offered = actionOptions(task, observation), options = offered.map(({id, description}) => ({id, description}));
   const localOptions = [...options, ...(options.length < 2 ? [{id: 'none', description: 'None of the offered controls makes progress.'}] : [])];
   const instructions = `Goal: ${task.goal}\nChoose the current control that makes progress on this goal.`;
   const estimate = state => Math.ceil((JSON.stringify(state).length + instructions.length + JSON.stringify(localOptions).length) / 3);
-  const fits = state => estimate(state) <= 1500;
-  const budget = state => ({limitTokens: 1500, estimatedInputTokens: estimate(state), reservedTokens: estimate({...state, navigationGraph: {}}), graphTokenBudget: Math.max(0, 1500 - estimate({...state, navigationGraph: {}}))});
+  const fitsWithin = limit => state => estimate(state) <= limit, fits = fitsWithin(localTokenLimit);
+  const budget = (state, limit) => ({limitTokens: limit, estimatedInputTokens: estimate(state), reservedTokens: estimate({...state, navigationGraph: {}}), graphTokenBudget: Math.max(0, limit - estimate({...state, navigationGraph: {}}))});
   const screen = matchScreen(task.screenMap, observation, graph);
   // History carries what was chosen and where, because control IDs are only meaningful within their own observation.
   const chose = id => { const o = offered.find(x => x.id === id); return {action: o.action, description: o.description, ...(screen?.status === 'matched' ? {matchedRoute: screen.route} : {})}; };
-  const {state, receipt: context, frontierState, frontierReceipt} = decisionContext({observed: observedContext(observation), overlays: observation.overlays.map(n => ({role: n.role, label: n.label})), modalScope: observation.modalScope, navigationGraph: graph, history: history.slice(-8),
-    ...(screen ? {screen: {status: screen.status, route: screen.route, method: screen.method, runtimeRouteVerified: false}} : {})}, {goal: task.goal, controls: observation.controls, fits, screen});
-  context.budget = budget(state);
-  context.ui = {rows: state.observed.length, omittedRows: observation.nodes.filter(n => n.visible).length - state.observed.length};
-  const brief = {schema: 'wayfinder-frontier-choice-request/1', goal: task.goal, inputs: task.inputs ?? {}, observationId: observation.id, state, context, options};
+  const input = {observed: observedContext(observation), overlays: observation.overlays.map(n => ({role: n.role, label: n.label})), modalScope: observation.modalScope, navigationGraph: graph, history: history.slice(-8),
+    ...(screen ? {screen: {status: screen.status, route: screen.route, method: screen.method, runtimeRouteVerified: false}} : {})};
+  const visibleRows = observation.nodes.filter(n => n.visible).length;
+  const contextAt = limit => {
+    const c = decisionContext(input, {goal: task.goal, controls: observation.controls, fits: fitsWithin(limit), screen});
+    c.receipt.budget = budget(c.state, limit); c.receipt.ui = {rows: c.state.observed.length, omittedRows: visibleRows - c.state.observed.length};
+    return c;
+  };
+  // The local limit changes only what tev1 sees. The frontier brief is always built at the research budget.
+  const {state, receipt: context} = contextAt(localTokenLimit), shared = contextAt(DEFAULT_LOCAL_TOKEN_LIMIT);
+  const brief = {schema: 'wayfinder-frontier-choice-request/1', goal: task.goal, inputs: task.inputs ?? {}, observationId: observation.id, state: shared.state, context: shared.receipt, options};
   // 'window' (default) sends a matched screen window itself; 'complete' expands it back to the whole semantic graph.
-  const handoff = () => frontierState && frontierContext === 'complete' ? {...brief, state: frontierState, context: {...frontierReceipt, window: structuredClone(context), budget: budget(frontierState)}} : brief;
+  const handoff = () => shared.frontierState && frontierContext === 'complete' ? {...brief, state: shared.frontierState, context: {...shared.frontierReceipt, window: structuredClone(shared.receipt), budget: budget(shared.frontierState, DEFAULT_LOCAL_TOKEN_LIMIT)}} : brief;
   let localEscalation, localEvidence = null;
-  const escalation = reason => ({kind: 'escalate', reason, brief: handoff(), accounting, localEvidence});
+  const escalation = reason => ({kind: 'escalate', reason, brief: handoff(), localContext: context, accounting, localEvidence});
   try {
     if (signal?.aborted) throw Error('CANCELLED');
     if (!options.length) return escalation('NO_CONTROLS');

@@ -138,3 +138,16 @@ test('CLI drive defaults to the window frontier context', t => {
   const result = run(f, ['drive', '--task', f.task, '--session', 'default-context', '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, ...flags(f)]);
   assert.equal(result.status, 'verified'); assert.equal(result.frontierContext, 'window');
 });
+
+test('CLI local token limit flag defaults to 1,500 and is refused before a session opens when invalid or when tev1 is not used', t => {
+  const f = drivingFixture(t); run(f, ['init', '--json']);
+  const drive = (session, extra, code) => run(f, ['drive', '--task', f.task, '--session', session, '--platform', 'web', '--app', 'http://fixture', '--policy', 'frontier', '--frontier-config', f.config, ...extra, ...flags(f)], code);
+  const refused = (session, value, message) => {
+    const r = drive(session, ['--local-token-limit', value], 1);
+    assert.match(r.error ?? JSON.stringify(r), message);
+    assert.equal(fs.existsSync(path.join(f.project, '.wayfinder/local/sessions', session)), false);
+  };
+  for (const bad of ['0', '2400.5', 'lots', '4001']) refused('bad-limit-' + bad.replace(/\W/g, ''), bad, /--local-token-limit must be an integer from 1 to 4000 \(default 1500\)/);
+  refused('frontier-limit', '2400', /--local-token-limit applies to local-first driving only/);
+  assert.equal(drive('default-limit', [], 0).localTokenLimit, 1500);
+});
