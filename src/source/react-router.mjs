@@ -10,8 +10,9 @@ const ROUTE_PROPS = new Set(['path', 'index', 'element']);
 const STATIC = /^[\w-]+(?:\.[\w-]+)*$/, DYNAMIC = /^:[A-Za-z_]\w*$/;
 const literal = value => value?.kind === 'literal' ? value.value : undefined;
 const segments = id => id.split('/').filter(Boolean);
-// React Router's own ranking (static 10, dynamic 3, empty 1, splat -2, plus segment count). The index
-// bonus is omitted: index routes cannot hold a splat here, so it never reorders distinct supported patterns.
+// React Router's own ranking (static 10, dynamic 3, empty 1, splat -2, plus segment count). The +2 index
+// bonus is omitted: index routes cannot hold a splat here, and two distinct splat-free patterns that both
+// match one path have the same segment count, so they differ by a multiple of 7 (static versus dynamic).
 function score(id) {
   const parts = id.split('/');
   return parts.filter(p => p !== '*').reduce((total, p) => total + (DYNAMIC.test(p) ? 3 : p === '' ? 1 : 10), parts.length + (parts.includes('*') ? -2 : 0));
@@ -26,11 +27,15 @@ function matches(pattern, target) {
   }
   return want.length === have.length;
 }
-function resolve(target, nodes) {
+// `shadows` are elementless path parents: React Router matches them (rendering an empty outlet), so a
+// lower-ranked screen such as a catch-all must not claim their URL.
+function resolve(target, nodes, shadows) {
   if (!target.startsWith('/') || target.startsWith('//')) return {reason: /^(?:[a-z]+:|\/\/)/i.test(target) ? 'external-target' : 'relative-target', candidates: []};
   const pathname = target.split(/[?#]/)[0], ranked = nodes.filter(n => matches(n.url, pathname)).map(n => [n.id, score(n.url)]);
   const best = Math.max(...ranked.map(([, s]) => s)), top = ranked.filter(([, s]) => s === best).map(([id]) => id).sort();
-  return top.length === 1 ? {to: top[0]} : {reason: top.length ? 'ambiguous-route' : 'missing-route', candidates: top};
+  if (top.length > 1) return {reason: 'ambiguous-route', candidates: top};
+  if (shadows.some(url => matches(url, pathname) && score(url) >= best)) return {reason: 'missing-route', candidates: []};
+  return top.length === 1 ? {to: top[0]} : {reason: 'missing-route', candidates: []};
 }
 
 export function extractReactRouterSource(input, {aliases = {}} = {}) {
@@ -135,7 +140,8 @@ export function extractReactRouterSource(input, {aliases = {}} = {}) {
   }
   if (declarations.length !== 1) throw Error(declarations.length ? `${declarations[1].file}: Exactly one <Routes> declaration is supported; descendant or multiple <Routes> require another profile` : 'No <Routes> declaration found; this profile reads declarative <Routes>/<Route> only');
   const [{file: routesFile, sf, node: routesNode, names, bindings}] = declarations;
-  const nodes = [], ancestry = new Map();
+  const nodes = [], ancestry = new Map(), shadows = [];
+  if (ts.isJsxElement(routesNode) ? routesNode.openingElement.attributes.properties.length : routesNode.attributes.properties.length) fail(sf, routesNode, '<Routes> props such as location require another profile');
   const isRoute = child => (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) && names.route.has(openingOf(child).tagName.getText(sf));
   const children = el => (ts.isJsxElement(el) ? el.children : []).filter(child => {
     if (ts.isJsxText(child) && !child.text.trim() || ts.isJsxExpression(child) && !child.expression) return false;
@@ -182,7 +188,7 @@ export function extractReactRouterSource(input, {aliases = {}} = {}) {
       if (nodes.some(n => n.id === id)) fail(sf, open, `Duplicate route path ${id}`);
       nodes.push({id, url: id, file, role: null, registrations: [], guards: []});
       ancestry.set(id, layouts);
-    }
+    } else if (!file && path !== undefined && !hasIndexChild) shadows.push('/' + full.join('/'));
     for (const kid of kids) route(kid, full, file && kids.length ? [...layouts, file] : layouts);
   };
   for (const child of children(routesNode)) route(child, [], []);
@@ -199,7 +205,7 @@ export function extractReactRouterSource(input, {aliases = {}} = {}) {
         const common = {owner: owner.id, componentPath: chain, source: site.source, method: site.method, expression: site.expression};
         if (site.kind === 'history' || !site.targets.length) { unresolved.push({...common, reason: site.kind === 'history' ? 'history-dependent' : 'dynamic-target'}); continue; }
         for (const target of site.targets) {
-          const result = resolve(target.path, nodes), fields = {...common, target: target.path, conditions: [...site.conditions, ...target.conditions], label: site.label, pureNavigation: site.pureNavigation, kind: site.kind};
+          const result = resolve(target.path, nodes, shadows), fields = {...common, target: target.path, conditions: [...site.conditions, ...target.conditions], label: site.label, pureNavigation: site.pureNavigation, kind: site.kind};
           if (result.to) edges.push({id: 'nav-' + sha(JSON.stringify([owner.id, sites.indexOf(site), site.source, target.path, target.conditions])).slice(0, 16), from: owner.id, to: result.to, ...fields});
           else unresolved.push({...fields, ...result});
         }

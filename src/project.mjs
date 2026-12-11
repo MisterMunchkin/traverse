@@ -21,10 +21,10 @@ export function inspectProject(directory = process.cwd(), {profile} = {}) {
   const packageInput=path.join(root,'package.json');noSymlinks(packageInput);
   if(fs.statSync(packageInput).size>1024*1024)fail('Package input exceeds 1 MiB');
   const declared=JSON.parse(fs.readFileSync(packageInput,'utf8'));
-  const routers=['next','expo-router','react-router'].filter(name=>declared.dependencies?.[name]);
-  if(routers.length>1) fail(`Ambiguous routing frameworks (${routers.join(', ')}): select a project with only one supported router`);
+  if(declared.dependencies?.next && declared.dependencies?.['expo-router']) fail('Ambiguous routing frameworks: select a project with only one supported router');
   if(declared.dependencies?.next && profile===undefined) return inspectNextProject(root);
-  if(declared.dependencies?.['react-router'] && profile===undefined) return inspectReactRouterProject(root);
+  // Next and Expo projects keep their own profile even when they also depend on react-router.
+  if(declared.dependencies?.['react-router'] && !declared.dependencies?.['expo-router'] && profile===undefined) return inspectReactRouterProject(root);
   if(!declared.dependencies?.['expo-router'])fail('No supported routing profile detected. This version supports Expo Router57, the bounded Next16 App Router profile and React Router8.5 declarative routes; another framework requires host-owned conformance support before an agent-generated adapter can be accepted.');
   if (profile!==PROFILE&&modernProfile(root)) return inspectModernProject(root);
   const hashes = {};

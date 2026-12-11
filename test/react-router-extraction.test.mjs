@@ -76,6 +76,16 @@ test('React Router parents with an index child are layouts, and parents without 
   assert.equal(g.nodes.find(n => n.id === '/projects').file, 'src/pages/projects.tsx', 'index route owns the parent URL');
 });
 
+test('React Router elementless path parents still own their URL, so a catch-all cannot claim it', t => {
+  const dir = fixture(t);
+  write(dir, 'src/app.tsx', routes(`<Route index element={<Home/>}/><Route path="files"><Route path="new" element={<Files/>}/></Route><Route path="*" element={<Login/>}/>`));
+  write(dir, 'src/pages/home.tsx', `import {Link} from 'react-router';export default()=> <><Link to="/files"/><Link to="/elsewhere"/><Link to="/files/new"/></>`);
+  const g = checked(inspectProject(dir));
+  assert.deepEqual(g.unresolved.filter(e => e.target === '/files').map(e => [e.reason, e.candidates]), [['missing-route', []]], 'React Router matches the elementless parent and renders an empty outlet');
+  assert.equal(g.edges.find(e => e.target === '/elsewhere')?.to, '/*');
+  assert.equal(g.edges.find(e => e.target === '/files/new')?.to, '/files/new');
+});
+
 test('React Router history, forward and shadowed navigation keep their honest classes', t => {
   const dir = fixture(t);
   write(dir, 'src/pages/home.tsx', `import {useNavigate} from 'react-router';export default function Home(){const navigate=useNavigate();return <><button onClick={()=>signedIn ? navigate('/login') : navigate(-2)}/><button onClick={()=>navigate(signedIn ? '/login' : next)}/></>}`);
@@ -111,6 +121,7 @@ test('React Router unsupported inputs fail precisely without executing config or
     ['node_modules/react-router/package.json', {name: 'react-router', version: '8.4.0'}, /incompatible.*react-router/],
     ['node_modules/react/package.json', {name: 'react', version: '19.2.3'}, /incompatible.*react/],
     ['tsconfig.json', {compilerOptions: {baseUrl: '.'}}, /baseUrl is unsupported/],
+    ['src/app.tsx', base['src/app.tsx'].replace('<Routes>', '<Routes location={fixed}>'), /<Routes> props such as location/],
   ];
   for (const [name, value, expected] of mutations) {
     const dir = fixture(t); write(dir, name, value);
@@ -119,8 +130,10 @@ test('React Router unsupported inputs fail precisely without executing config or
   }
   const old = fixture(t, {'react-router-dom': '7.18.7', 'react-router': '8.5.4', react: '19.2.9', 'react-dom': '19.2.9'});
   assert.throws(() => inspectProject(old), /react-router-dom/);
-  const ambiguous = fixture(t, {'react-router': '8.5.4', next: '16.4.6', react: '19.2.9', 'react-dom': '19.2.9'});
-  assert.throws(() => inspectProject(ambiguous), /Ambiguous routing frameworks/);
+  const nextApp = fixture(t, {'react-router': '8.5.4', next: '16.4.6', react: '19.2.9', 'react-dom': '19.2.9'});
+  assert.throws(() => inspectProject(nextApp), /Pages Router/, 'a Next project that also depends on react-router keeps the Next profile');
+  const expoApp = fixture(t, {'react-router': '8.5.4', 'expo-router': '57.0.1', react: '19.2.9', 'react-dom': '19.2.9'});
+  assert.throws(() => inspectProject(expoApp), error => !/React Router|react-router/.test(error.message), 'an Expo project that also depends on react-router keeps the Expo profile');
 });
 
 test('React Router acceptance, exact trust, independent rejection and source refresh reuse the shared pipeline', async t => {
@@ -178,4 +191,34 @@ test('React Router watch refreshes accepted code and reports an unsupported depe
   assert.deepEqual(events.map(e => e.status), ['ready', 'ready', 'stale']);
   assert.ok(events.slice(0, 2).every(e => e.authorCalls === 0));
   assert.deepEqual(fs.readFileSync(saved), valid);
+});
+
+test('React Router barrel re-exports and Link aliases keep owner, source and forwarding provenance once', t => {
+  const dir = fixture(t);
+  write(dir, 'src/pages/home.tsx', `import {Nav} from '../components';export default()=> <><Nav/><Nav/></>`);
+  write(dir, 'src/components/index.ts', `export {default as Nav} from './forward';export type {Unused} from './missing-types';`);
+  write(dir, 'src/components/forward.ts', `import Leaf from './leaf';export default Leaf;`);
+  write(dir, 'src/components/leaf.tsx', `import {Link as Go, NavLink as Tab} from 'react-router';import Other from './other';export default()=> <><Go to="/login" aria-label="Go"/><Tab to="/projects" aria-label="Tab"/><Other/></>`);
+  write(dir, 'src/components/other.tsx', `import Leaf from './leaf';export default()=> <Leaf/>`);
+  const g = checked(inspectProject(dir));
+  const go = g.edges.filter(e => e.from === '/' && e.label === 'Go');
+  assert.equal(go.length, 1, 'an import cycle and a repeated component visit each file once');
+  assert.deepEqual(go[0].componentPath, ['src/pages/home.tsx', 'src/components/index.ts', 'src/components/forward.ts', 'src/components/leaf.tsx']);
+  assert.equal(g.edges.find(e => e.from === '/' && e.label === 'Tab')?.to, '/projects');
+  assert.equal(new Set(g.edges.map(e => e.id)).size, g.edges.length, 'edge IDs are unique');
+  assert.deepEqual(extract(inspectProject(dir)), extract(inspectProject(dir)), 'repeat extraction is identical');
+  write(dir, 'src/components/index.ts', `export {default as Nav} from './absent';`);
+  assert.throws(() => extract(inspectProject(dir)), /src\/components\/index.ts:1: Missing local component re-export input: .\/absent/);
+});
+
+test('React Router validator rejects forged screens and forged uncertainty independently', t => {
+  const p = inspectProject(fixture(t)), files = p.spec.source.files, options = extractionOptions(p.spec), g = extract(p);
+  const forge = (change, expected) => { const f = structuredClone(g); change(f); assert.throws(() => validateGraph(f, files, options), expected); };
+  forge(f => { f.nodes[0].file = 'src/pages/absent.tsx'; }, /fabricated route file/);
+  forge(f => { f.nodes[0].id = f.nodes[0].url = '/../escape'; }, /fabricated route identity/);
+  forge(f => { f.nodes[0].url = '/elsewhere'; }, /fabricated route URL/);
+  forge(f => { f.nodes[0].role = 'provider'; }, /fabricated route role/);
+  forge(f => { f.unresolved.find(e => e.reason === 'missing-route').reason = 'ambiguous-route'; }, /uncertainty classification/);
+  forge(f => { const e = f.unresolved.find(e => e.reason === 'missing-route'); e.candidates = ['/login']; }, /uncertainty endpoints/);
+  forge(f => { f.edges.find(e => e.target === '/projects/new').to = '/projects/:pid'; }, /fabricated\/ambiguous resolved route/);
 });

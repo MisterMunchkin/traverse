@@ -104,7 +104,7 @@ export function validateGraph(g, files, {routeRoot="app",profile}={}) {
       // exact semantics against the host reference extractor by the validation worker.
       assert.ok(Object.hasOwn(files, n.file) && /\.[jt]sx?$/.test(n.file), 'fabricated route file');
       assert.match(n.id, /^\/(?:(?:[\w-]+(?:\.[\w-]+)*|:[A-Za-z_]\w*)(?:\/(?:[\w-]+(?:\.[\w-]+)*|:[A-Za-z_]\w*))*(?:\/\*)?|\*)?$/, 'fabricated route identity');
-      assert.equal(n.url, n.id, 'fabricated route URL'); assert.equal(n.role, null);
+      assert.equal(n.url, n.id, 'fabricated route URL'); assert.equal(n.role, null, 'fabricated route role');
     } else {
     assert.ok(Object.hasOwn(files, n.file) && isRoute(n.file), 'fabricated route file');
     assert.equal(n.id, routeId(n.file), 'fabricated route identity'); assert.equal(n.url, url(n.id), 'fabricated route URL'); assert.equal(n.role, next?null:role(n.id));
