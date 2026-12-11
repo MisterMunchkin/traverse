@@ -81,7 +81,7 @@ export async function drive({runner, task, graph, directory: dir, ask, localMode
       const wait = await settled(lastAction.observation);
       event('settled', {fromObservationId: lastAction.observation.id, observationId: wait.observation.id, settled: wait.settled, snapshots: wait.snapshots, elapsedMs: wait.elapsedMs, ...(wait.reason ? {reason: wait.reason} : {})});
       observation = wait.observation;
-      history.push({action: decision.action, via: decision.via, execution: lastAction.execution, effect: lastAction.effect});
+      history.push({action: decision.action, description: decision.description, ...(decision.matchedRoute ? {matchedRoute: decision.matchedRoute} : {}), via: decision.via, execution: lastAction.execution, effect: lastAction.effect});
       if (history.length > 8) history.shift();
     }
   } catch (e) {

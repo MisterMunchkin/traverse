@@ -81,6 +81,8 @@ export async function decideAction({task, observation, graph, history = [], poli
   const fits = state => estimate(state) <= 1500;
   const budget = state => ({limitTokens: 1500, estimatedInputTokens: estimate(state), reservedTokens: estimate({...state, navigationGraph: {}}), graphTokenBudget: Math.max(0, 1500 - estimate({...state, navigationGraph: {}}))});
   const screen = matchScreen(task.screenMap, observation, graph);
+  // History carries what was chosen and where, because control IDs are only meaningful within their own observation.
+  const chose = id => { const o = offered.find(x => x.id === id); return {action: o.action, description: o.description, ...(screen?.status === 'matched' ? {matchedRoute: screen.route} : {})}; };
   const {state, receipt: context, frontierState, frontierReceipt} = decisionContext({observed: observedContext(observation), overlays: observation.overlays.map(n => ({role: n.role, label: n.label})), modalScope: observation.modalScope, navigationGraph: graph, history: history.slice(-8),
     ...(screen ? {screen: {status: screen.status, route: screen.route, method: screen.method, runtimeRouteVerified: false}} : {})}, {goal: task.goal, controls: observation.controls, fits, screen});
   context.budget = budget(state);
@@ -114,7 +116,7 @@ export async function decideAction({task, observation, graph, history = [], poli
             else if (margin < .819 || chosen !== ranked[0]) localEscalation = {code: 'LOW_MARGIN', margin, confidence: answer.confidence};
             else {
               accounting.complete = accounting.localInputTokens !== null;
-              return {kind: 'act', via: 'tev1', localEvidence, action: offered.find(o => o.id === answer.choice).action, signals: {margin, confidence: answer.confidence}, accounting};
+              return {kind: 'act', via: 'tev1', localEvidence, ...chose(answer.choice), signals: {margin, confidence: answer.confidence}, accounting};
             }
           }
         } catch (e) { if (localEvidence) localEvidence.error = e.message; if (signal?.aborted) throw e; localEscalation = {code: 'LOCAL_UNAVAILABLE', detail: e.message}; }
@@ -139,6 +141,6 @@ export async function decideAction({task, observation, graph, history = [], poli
     Object.assign(accounting, modelReports(result.reportedModelUsage));
     accounting.complete = [accounting.localInputTokens, accounting.frontierInputTokens, accounting.frontierOutputTokens, accounting.costUsd].every(n => n !== null);
     if (result.pick === 'none') return escalation('FRONTIER_NONE');
-    return {kind: 'act', via: 'frontier', localEvidence, action: offered.find(o => o.id === result.pick).action, accounting, ...(localEscalation ? {localEscalation} : {})};
+    return {kind: 'act', via: 'frontier', localEvidence, ...chose(result.pick), accounting, ...(localEscalation ? {localEscalation} : {})};
   } catch (e) { e.decisionAccounting = accounting; e.localEvidence = localEvidence; throw e; }
 }

@@ -67,6 +67,49 @@ test('bounded loop fills, saves and verifies live state before recording/closing
   assert.equal(JSON.parse(fs.readFileSync(result.resultFile)).status, 'verified');
 });
 
+test('history names the offered control each action used and the route matched where it was chosen', async t => {
+  const {drive} = await load(), r = runner(), requests = [];
+  const twoScreens = {...graph, nodes: [{id: '/', path: '/'}, {id: '/saved', path: '/saved'}]};
+  const mapped = {...task, screenMap: {'/': [{label: 'Edit profile'}], '/saved': [{label: 'Saved'}]}, expect: {visible: [{label: 'Never shown'}]}};
+  const result = await drive({runner: r, task: mapped, graph: twoScreens, directory: directory(t), policy: 'frontier', maxSteps: 3, frontier: async q => {
+    requests.push(structuredClone(q));
+    return {pick: q.options.find(o => /Fill/.test(o.description) && !requests.slice(0, -1).length)?.id ?? q.options.find(o => /Save/.test(o.description)).id};
+  }});
+  assert.equal(result.status, 'step-limit'); assert.equal(requests.length, 3);
+  assert.equal(requests[2].state.screen.route, '/saved');
+  const [fill, save] = requests[2].state.history;
+  assert.equal(fill.description, 'Fill "Name" with "Updated" (current "").'); assert.equal(fill.matchedRoute, '/');
+  assert.equal(save.description, 'Press "Save".'); assert.equal(save.matchedRoute, '/', 'the route where Save was chosen, not the screen it led to');
+  assert.equal(fill.action.type, 'fill'); assert.equal(fill.action.value, 'Updated');
+});
+
+test('a local tev1 choice records the same description and matched route in history', async t => {
+  const {drive} = await load(), asks = [];
+  const mapped = {...task, screenMap: {'/': [{label: 'Edit profile'}]}};
+  const result = await drive({runner: runner(), task: mapped, graph, directory: directory(t), policy: 'local-first', ask: async q => {
+    asks.push(q); const pick = (q.options.find(o => /Fill/.test(o.description)) ?? q.options.find(o => /Save/.test(o.description))).id;
+    return {choice: pick, confidence: .99, probabilities: Object.fromEntries(q.options.map(o => [o.id, o.id === pick ? .99 : .01])), raw: {usage: {input_tokens: 12}}, elapsedMs: 1};
+  }, frontier: async () => { throw Error('no frontier expected'); }});
+  assert.equal(result.status, 'verified'); assert.equal(asks.length, 2);
+  const [first] = JSON.parse(asks[1].state).history;
+  assert.equal(first.via, 'tev1');
+  assert.equal(first.description, 'Fill "Name" with "Updated" (current "").'); assert.equal(first.matchedRoute, '/');
+});
+
+test('history records no route when no screen map identifies the screen', async t => {
+  const {drive} = await load();
+  for (const screenMap of [undefined, {'/': [{label: 'Not on screen'}]}]) {
+    const requests = [];
+    await drive({runner: runner(), task: {...task, ...(screenMap ? {screenMap} : {})}, graph, directory: directory(t), policy: 'frontier', frontier: async q => {
+      requests.push(structuredClone(q));
+      return {pick: q.options.find(o => /Fill/.test(o.description))?.id ?? q.options.find(o => /Save/.test(o.description)).id};
+    }});
+    const [first] = requests[1].state.history;
+    assert.equal(first.description, 'Fill "Name" with "Updated" (current "").');
+    assert.equal('matchedRoute' in first, false); assert.equal('screen' in first, false);
+  }
+});
+
 test('an acknowledged action is not task completion and exhausted attempts retain unknown usage', async t => {
   const {drive} = await load(), r = runner();
   const result = await drive({runner: r, task, graph, directory: directory(t), policy: 'frontier', maxSteps: 1, frontier: async () => ({pick: 'c1'})});
