@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 
 export const CONTRACT = Object.freeze({schema: 'traverse-navigation', schemaVersion: 1});
 export const PROFILE = 'expo-source-inventory/1';
+const REACT_ROUTER = 'react-router-declarative-source-inventory/1';
 export const sha = value => createHash('sha256').update(value).digest('hex');
 export function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);
@@ -34,19 +35,27 @@ export const sourceFingerprint = files => sha(JSON.stringify(manifest(files)));
 export function compatibility(spec) {
   object(spec, ['framework', 'routing', 'contract', 'profile', 'source']);
   object(spec.framework, ['package', 'version']);
-  const next=spec.profile==='next-app-source-inventory/1';
-  assert.equal(spec.framework.package, next?'next':'expo-router', 'unsupported framework: new profile/conformance required');
+  const next=spec.profile==='next-app-source-inventory/1', rr=spec.profile===REACT_ROUTER;
+  assert.equal(spec.framework.package, next?'next':rr?'react-router':'expo-router', 'unsupported framework: new profile/conformance required');
   assert.match(spec.framework.version, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/, 'exact framework version required');
   assert.deepEqual(spec.contract, CONTRACT, 'unsupported graph contract; prepare a fresh Traverse request and review the new artifact');
-  assert.ok([PROFILE,'expo-source-inventory/2','next-app-source-inventory/1'].includes(spec.profile), 'unsupported profile: independent conformance required');
+  assert.ok([PROFILE,'expo-source-inventory/2','next-app-source-inventory/1',REACT_ROUTER].includes(spec.profile), 'unsupported profile: independent conformance required');
   object(spec.routing, ['config', 'conventions']);
   assert.ok(spec.routing.config && typeof spec.routing.config === 'object' && !Array.isArray(spec.routing.config), 'routing config object required');
-  if(next){
-    assert.match(spec.framework.version,/^16\.(?:0|4)\.\d+$/,'unsupported Next version');
-    object(spec.routing.conventions,['routeRoot']);assert.ok(['app','src/app'].includes(spec.routing.conventions.routeRoot),'unsupported route root');
-    object(spec.routing.config,['aliases','versions']);
-    assert.deepEqual(spec.routing.config.versions,{next:spec.framework.version,react:spec.routing.config.versions.react,'react-dom':spec.routing.config.versions.react});
-    assert.match(spec.routing.config.versions.react,/^19\.2\.\d+$/,'unsupported React version');
+  if(next||rr){
+    if(next){
+      assert.match(spec.framework.version,/^16\.(?:0|4)\.\d+$/,'unsupported Next version');
+      object(spec.routing.conventions,['routeRoot']);assert.ok(['app','src/app'].includes(spec.routing.conventions.routeRoot),'unsupported route root');
+      object(spec.routing.config,['aliases','versions']);
+      assert.deepEqual(spec.routing.config.versions,{next:spec.framework.version,react:spec.routing.config.versions.react,'react-dom':spec.routing.config.versions.react});
+      assert.match(spec.routing.config.versions.react,/^19\.2\.\d+$/,'unsupported React version');
+    }else{
+      assert.match(spec.framework.version,/^8\.5\.\d+$/,'unsupported React Router version');
+      assert.deepEqual(spec.routing.conventions,{routeRoot:'src'},'unsupported conventions');
+      object(spec.routing.config,['aliases','versions']);
+      assert.deepEqual(spec.routing.config.versions,{'react-router':spec.framework.version,react:spec.routing.config.versions.react,'react-dom':spec.routing.config.versions.react});
+      assert.match(spec.routing.config.versions.react,/^19\.2\.(?:[7-9]|\d{2,})$/,'unsupported React version');
+    }
     const aliases=spec.routing.config.aliases;assert.ok(aliases&&typeof aliases==='object'&&!Array.isArray(aliases),'static aliases required');
     const keys = Object.keys(aliases);
     const overlapping = keys.some(a => keys.some(b => a !== b && a.startsWith(b.slice(0, -1))));
@@ -65,7 +74,7 @@ const url = id => '/' + id.split('/').filter(p => p && !/^\(.*\)$/.test(p)).join
 const role = id => id.split('/').find(p => ['provider', 'client', '(provider)', '(client)'].includes(p))?.replace(/[()]/g, '') ?? null;
 const matches = (a, b) => { const x = a.split('/').filter(Boolean), y = b.split('/').filter(Boolean); return x.length === y.length && x.every((p, i) => p === y[i] || /^\[.+\]$/.test(y[i]) || /^\[.+\]$/.test(p) || p.includes('${')); };
 export function validateGraph(g, files, {routeRoot="app",profile}={}) {
-  const next=profile==='next-app-source-inventory/1';
+  const next=profile==='next-app-source-inventory/1', rr=profile===REACT_ROUTER;
   const isRoute=file=>file.startsWith(routeRoot+'/')&&(next?/\/page\.[jt]sx?$/.test(file)&&!file.slice(routeRoot.length+1).split('/').some(p=>/^[_@]/.test(p)||/^\(\./.test(p)):!/(^|\/)(?:_|\+)/.test(file.slice(routeRoot.length+1)));
   const routeId=file=>next?("/"+file.slice(routeRoot.length+1).replace(/(?:^|\/)page\.[jt]sx?$/,'')):"/"+file.slice(routeRoot.length+1).replace(/\.[jt]sx?$/,"").replace(/(^|\/)index$/,"").replace(/\/$/,"");
   object(g, ['schema', 'schemaVersion', 'parser', 'sourceFingerprint', 'files', 'nodes', 'registrations', 'sites', 'edges', 'unresolved', 'coverage', 'limits', 'stats'], [], 'inventory');
@@ -90,12 +99,22 @@ export function validateGraph(g, files, {routeRoot="app",profile}={}) {
   const ids = new Set();
   for (const n of g.nodes) {
     object(n, ['id', 'url', 'file', 'role', 'registrations', 'guards'], ['title'], 'node');
+    if(rr){
+      // Declared routes live in code, not file names: identity is checked for shape here and for
+      // exact semantics against the host reference extractor by the validation worker.
+      assert.ok(Object.hasOwn(files, n.file) && /\.[jt]sx?$/.test(n.file), 'fabricated route file');
+      assert.match(n.id, /^\/(?:(?:[\w-]+(?:\.[\w-]+)*|:[A-Za-z_]\w*)(?:\/(?:[\w-]+(?:\.[\w-]+)*|:[A-Za-z_]\w*))*(?:\/\*)?|\*)?$/, 'fabricated route identity');
+      assert.equal(n.url, n.id, 'fabricated route URL'); assert.equal(n.role, null, 'fabricated route role');
+    } else {
     assert.ok(Object.hasOwn(files, n.file) && isRoute(n.file), 'fabricated route file');
     assert.equal(n.id, routeId(n.file), 'fabricated route identity'); assert.equal(n.url, url(n.id), 'fabricated route URL'); assert.equal(n.role, next?null:role(n.id));
+    }
     assert.ok(!ids.has(n.id), 'duplicate node'); ids.add(n.id); array(n.registrations, 'registrations'); n.registrations.forEach(registration); conditions(n.guards); if (n.title !== undefined) text(n.title);
   }
+  if(!rr){
   const expectedIds = Object.keys(files).filter(f => isRoute(f)).map(routeId).sort();
   assert.deepEqual([...ids].sort(), expectedIds, 'missing/fabricated routes');
+  }
   g.registrations.forEach(registration);
   const common = e => {
     assert.ok(ids.has(e.owner), 'missing owner endpoint'); location(e.source, true);
@@ -107,6 +126,15 @@ export function validateGraph(g, files, {routeRoot="app",profile}={}) {
   const action = e => { text(e.target); conditions(e.conditions); nullableText(e.label); bool(e.pureNavigation); assert.ok(['action', 'redirect'].includes(e.kind)); if (e.disabled !== undefined) { object(e.disabled, ['kind'], ['value', 'text', 'pattern', 'regex', 'captures']); assert.ok(['literal', 'expr', 'template'].includes(e.disabled.kind)); } };
   const endpoints = target => g.nodes.filter(n => matches(target, target.split('/').some(p => /^\(.+\)$/.test(p)) ? n.id : n.url));
   const candidates = e => {
+    if(rr){
+      // Independent restatement of React Router ranking: each segment adds static 10, dynamic 3 or
+      // empty 1 to the segment count; a splat subtracts 2 and matches any remaining segments.
+      const want=e.target.split(/[?#]/)[0].split('/').filter(Boolean);
+      const fits=n=>{const have=n.url.split('/').filter(Boolean);for(let i=0;i<have.length;i++){if(have[i]==='*')return true;if(want[i]===undefined)return false;if(!have[i].startsWith(':')&&have[i].toLowerCase()!==want[i].toLowerCase())return false;}return have.length===want.length;};
+      const weight=n=>{const parts=n.url.split('/');let w=parts.length-(parts.includes('*')?2:0);for(const p of parts)if(p!=='*')w+=p.startsWith(':')?3:p===''?1:10;return w;};
+      const found=g.nodes.filter(fits),top=Math.max(...found.map(weight));
+      return found.filter(n=>weight(n)===top).map(n=>n.id).sort();
+    }
     if(next){
       const pathname=e.target.split(/[?#]/)[0],segments=pathname.split('/').filter(Boolean);
       const ranked=g.nodes.flatMap(n=>{
@@ -137,7 +165,7 @@ export function validateGraph(g, files, {routeRoot="app",profile}={}) {
     object(e, ['owner', 'componentPath', 'source', 'method', 'expression', 'reason'], ['target', 'conditions', 'label', 'pureNavigation', 'kind', 'disabled', 'candidates'], 'unresolved'); common(e);
     assert.ok(['history-dependent', 'dynamic-target', 'ambiguous-route', 'missing-route', 'relative-target', 'external-target'].includes(e.reason), 'uncertainty reason');
     if (['history-dependent', 'dynamic-target'].includes(e.reason)) { assert.equal(e.target, undefined, 'uncertain target must remain unresolved'); assert.equal(['back', 'dismiss', 'dismissAll'].includes(e.method), e.reason === 'history-dependent'); }
-    else { action(e); array(e.candidates, 'unresolved candidates'); assert.ok(e.candidates.every(id => ids.has(id)), 'unresolved endpoint'); if(next){const reason=!e.target.startsWith('/')||e.target.startsWith('//')?(/^(?:[a-z]+:|\/\/)/i.test(e.target)?'external-target':'relative-target'):candidates(e).length>1?'ambiguous-route':'missing-route';assert.equal(e.reason,reason,'uncertainty classification');assert.deepEqual(e.candidates,reason==='ambiguous-route'?candidates(e):[],'uncertainty endpoints');} if (e.reason === 'ambiguous-route') { assert.ok(candidates(e).length > 1); assert.deepEqual([...e.candidates].sort(), candidates(e)); } }
+    else { action(e); array(e.candidates, 'unresolved candidates'); assert.ok(e.candidates.every(id => ids.has(id)), 'unresolved endpoint'); if(next||rr){const reason=!e.target.startsWith('/')||e.target.startsWith('//')?(/^(?:[a-z]+:|\/\/)/i.test(e.target)?'external-target':'relative-target'):candidates(e).length>1?'ambiguous-route':'missing-route';assert.equal(e.reason,reason,'uncertainty classification');assert.deepEqual(e.candidates,reason==='ambiguous-route'?candidates(e):[],'uncertainty endpoints');} if (e.reason === 'ambiguous-route') { assert.ok(candidates(e).length > 1); assert.deepEqual([...e.candidates].sort(), candidates(e)); } }
   }
   for (const s of g.sites) {
     object(s, ['file', 'kind', 'method', 'targets', 'expression', 'conditions', 'source', 'label', 'pureNavigation'], ['disabled'], 'site');

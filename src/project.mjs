@@ -5,6 +5,7 @@ import {noSymlinks} from './installation.mjs';
 import {atomicJson, directory} from './state.mjs';
 import {modernProfile,inspectModernProject} from './project-profile.mjs';
 import {inspectNextProject} from './project-next.mjs';
+import {inspectReactRouterProject} from './project-react-router.mjs';
 
 const has = p => { try { fs.lstatSync(p); return true; } catch(e) { if(e.code === 'ENOENT') return false; throw e; } };
 const fail = message => { throw Error(message); };
@@ -22,7 +23,9 @@ export function inspectProject(directory = process.cwd(), {profile} = {}) {
   const declared=JSON.parse(fs.readFileSync(packageInput,'utf8'));
   if(declared.dependencies?.next && declared.dependencies?.['expo-router']) fail('Ambiguous routing frameworks: select a project with only one supported router');
   if(declared.dependencies?.next && profile===undefined) return inspectNextProject(root);
-  if(!declared.dependencies?.['expo-router'])fail('No supported routing profile detected. This version supports Expo Router57 and the bounded Next16.0 App Router profile; another framework requires host-owned conformance support before an agent-generated adapter can be accepted.');
+  // Next and Expo projects keep their own profile even when they also depend on react-router.
+  if(declared.dependencies?.['react-router'] && !declared.dependencies?.['expo-router'] && profile===undefined) return inspectReactRouterProject(root);
+  if(!declared.dependencies?.['expo-router'])fail('No supported routing profile detected. This version supports Expo Router57, the bounded Next16 App Router profile and React Router8.5 declarative routes; another framework requires host-owned conformance support before an agent-generated adapter can be accepted.');
   if (profile!==PROFILE&&modernProfile(root)) return inspectModernProject(root);
   const hashes = {};
   function regular(relative, directory = false) {
@@ -113,7 +116,7 @@ export function projectIgnoreWrites(root){
 export function initProject({project=process.cwd(),dryRun=false,check=false,migrate=false,onProgress=()=>{}}={}) {
   if(check&&dryRun) fail('Choose --check or --dry-run');
   const p=inspectProject(project);
-  onProgress(p.config.framework.package==='next'?'Checking Next.js project':'Checking Expo project');
+  onProgress({next:'Checking Next.js project','react-router':'Checking React Router project'}[p.config.framework.package]??'Checking Expo project');
   const existing=currentConfig(p,{migrate}),file=configFile(p.root),ignores=ignorePlan(p.root);
   if(existing!=='portable'&&!check&&!dryRun) {
     onProgress('Creating project configuration');

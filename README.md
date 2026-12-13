@@ -2,7 +2,7 @@
 
 Give UI agents a navigation map and a small local model for routine decisions. Traverse extracts reviewed source graphs, uses **tev1** for local choices, and escalates uncertain decisions to **Codex or Claude**. Its built-in UI runner uses **agent-device**.
 
-**Experimental:** Expo Router and bounded Next App Router extraction are supported. Packaged live browser/native driving still needs end-to-end validation.
+**Experimental:** Expo Router, bounded Next App Router and bounded React Router declarative extraction are supported. Packaged live browser/native driving still needs end-to-end validation.
 
 ![Conceptual Traverse flow: reviewed source graph and fresh UI feed tev1; uncertain choices escalate to Codex or Claude, actions use agent-device and the UI is observed again.](docs/assets/traverse-overview.png)
 
